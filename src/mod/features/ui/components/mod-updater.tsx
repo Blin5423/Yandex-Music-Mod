@@ -481,7 +481,11 @@ export function ModUpdaterCard() {
 
         {lastCheckMessage && !hasUpdate && (
           <div className="text-muted-foreground flex items-center gap-2 rounded-lg border px-3 py-2 text-xs">
-            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+            {lastCheckMessage.includes("Не удалось") || lastCheckMessage.includes("Ошибка") ? (
+              <AlertCircle className="h-4 w-4 shrink-0 text-red-400" />
+            ) : (
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+            )}
             <span>{lastCheckMessage}</span>
           </div>
         )}

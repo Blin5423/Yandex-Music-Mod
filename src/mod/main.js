@@ -503,34 +503,151 @@ electron.ipcMain.handle("yandexMusicMod.getModVersionInfo", async () => {
   };
 });
 
+async function fetchLatestReleaseViaWebFallback(repo) {
+  const latestResp = await axios.get(`https://github.com/${repo}/releases/latest`, {
+    headers: {
+      Accept: "application/json",
+      "User-Agent": "YandexMusicMod-Desktop",
+    },
+    maxRedirects: 5,
+    timeout: 15000,
+    validateStatus: () => true,
+  });
+
+  if (latestResp.status !== 200 || !latestResp.data?.tag_name) {
+    return null;
+  }
+
+  const releaseId = Number(latestResp.data.id || 0);
+  const tag = String(latestResp.data.tag_name).trim();
+
+  // Читаем список файлов релиза напрямую со страницы expanded_assets (без лимитов API)
+  const assetsResp = await axios.get(
+    `https://github.com/${repo}/releases/expanded_assets/${encodeURIComponent(tag)}`,
+    {
+      headers: {
+        "User-Agent": "YandexMusicMod-Desktop",
+      },
+      timeout: 15000,
+      validateStatus: () => true,
+    },
+  );
+
+  if (assetsResp.status !== 200 || typeof assetsResp.data !== "string") {
+    return null;
+  }
+
+  const exeMatches = Array.from(assetsResp.data.matchAll(/href="([^"]+\.exe)"/gi))
+    .map((m) => m[1])
+    .filter((href) => href && !href.toLowerCase().includes("uninstaller"));
+
+  if (exeMatches.length === 0) return null;
+
+  const rawHref = exeMatches[0];
+  const downloadUrl = rawHref.startsWith("http") ? rawHref : `https://github.com${rawHref}`;
+  const assetName = decodeURIComponent(downloadUrl.split("/").pop() || "YandexMusicMod-Setup.exe");
+
+  // Пытаемся подтянуть заголовок, дату и описание релиза из Atom-ленты (тоже без лимитов API)
+  let name = tag;
+  let body = "";
+  let publishedAt = null;
+  try {
+    const atomResp = await axios.get(`https://github.com/${repo}/releases.atom`, {
+      headers: { "User-Agent": "YandexMusicMod-Desktop" },
+      timeout: 10000,
+      validateStatus: () => true,
+    });
+    if (atomResp.status === 200 && typeof atomResp.data === "string") {
+      const entries = atomResp.data.split("<entry>").slice(1);
+      const matchedEntry = entries.find((entry) => entry.includes(`/releases/tag/${tag}"`));
+      if (matchedEntry) {
+        const titleMatch = matchedEntry.match(/<title>([\s\S]*?)<\/title>/i);
+        const updatedMatch = matchedEntry.match(/<updated>([\s\S]*?)<\/updated>/i);
+        const contentMatch = matchedEntry.match(/<content[^>]*>([\s\S]*?)<\/content>/i);
+        if (titleMatch?.[1]) name = titleMatch[1].trim();
+        if (updatedMatch?.[1]) publishedAt = updatedMatch[1].trim();
+        if (contentMatch?.[1]) {
+          body = contentMatch[1]
+            .replaceAll("&lt;", "<")
+            .replaceAll("&gt;", ">")
+            .replaceAll("&amp;", "&")
+            .replaceAll("&quot;", '"')
+            .replace(/<br\s*\/?>/gi, "\n")
+            .replace(/<\/p>|<\/li>|<\/h[1-6]>/gi, "\n")
+            .replace(/<li[^>]*>/gi, "• ")
+            .replace(/<[^>]+>/g, "")
+            .replace(/\n{3,}/g, "\n\n")
+            .trim();
+        }
+      }
+    }
+  } catch {}
+
+  return {
+    id: releaseId,
+    tag_name: tag,
+    name,
+    body,
+    draft: false,
+    prerelease: false,
+    published_at: publishedAt,
+    html_url: `https://github.com/${repo}/releases/tag/${encodeURIComponent(tag)}`,
+    assets: [
+      {
+        name: assetName,
+        size: 0,
+        browser_download_url: downloadUrl,
+        digest: null,
+        updated_at: publishedAt,
+      },
+    ],
+  };
+}
+
 electron.ipcMain.handle("yandexMusicMod.checkModUpdate", async () => {
   const buildInfo = getModBuildInfo();
   const currentVersion = getCurrentVersionLabel();
   const apiUrl = `https://api.github.com/repos/${buildInfo.repo}/releases/latest`;
 
   try {
-    const response = await axios.get(apiUrl, {
-      headers: {
-        Accept: "application/vnd.github+json",
-        "User-Agent": "YandexMusicMod-Desktop",
-      },
-      timeout: 15000,
-      validateStatus: () => true,
-    });
+    let release = null;
+    let lastHttpStatus = 0;
 
-    if (response.status === 404) {
-      return { ok: true, hasUpdate: false, currentVersion };
+    try {
+      const response = await axios.get(apiUrl, {
+        headers: {
+          Accept: "application/vnd.github+json",
+          "User-Agent": "YandexMusicMod-Desktop",
+        },
+        timeout: 12000,
+        validateStatus: () => true,
+      });
+      lastHttpStatus = response.status;
+      if (response.status === 404) {
+        return { ok: true, hasUpdate: false, currentVersion };
+      }
+      if (response.status === 200 && response.data) {
+        release = response.data;
+      }
+    } catch {}
+
+    // Если api.github.com ответил 403 (лимит 60 запросов/час на общий IP) или недоступен,
+    // автоматически переключаемся на прямой канал github.com без лимитов!
+    if (!release) {
+      release = await fetchLatestReleaseViaWebFallback(buildInfo.repo);
     }
-    if (response.status !== 200 || !response.data) {
+
+    if (!release) {
       return {
         ok: false,
         hasUpdate: false,
         currentVersion,
-        error: `Не удалось проверить обновления (HTTP ${response.status})`,
+        error: lastHttpStatus
+          ? `Не удалось проверить обновления (HTTP ${lastHttpStatus})`
+          : "Не удалось подключиться к GitHub для проверки обновлений",
       };
     }
 
-    const release = response.data;
     if (release.draft || release.prerelease) {
       return { ok: true, hasUpdate: false, currentVersion };
     }

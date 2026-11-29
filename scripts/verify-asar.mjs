@@ -46,6 +46,7 @@ const checks = {
   "index.js: 1-клик апдейтер Blin5423/Yandex-Music-Mod":
     index.includes("yandexMusicMod.checkModUpdate") &&
     index.includes("yandexMusicMod.installModUpdate") &&
+    index.includes("fetchLatestReleaseViaWebFallback") &&
     index.includes("Blin5423/Yandex-Music-Mod"),
   "mod-build-info.json присутствует": list.some((file) => file.endsWith("mod-build-info.json")),
   "renderer.js: починенное скачивание 5.129.0, обои и 1-клик обновление":
