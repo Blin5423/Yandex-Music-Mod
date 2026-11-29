@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <title>Yandex Music Mod — панель управления</title>
+    <link rel="stylesheet" href="panel.css" />
+  </head>
+  <body>
+    <div class="panel" role="toolbar" aria-label="Управление музыкой Яндекс Музыка">
+      <button class="btn btn-prev" id="btn-prev" type="button" aria-label="Предыдущий трек">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="4.6" y="5.6" width="1.9" height="12.8" rx="0.95" fill="currentColor" stroke="none" />
+          <path
+            d="M19.1 6.6v10.8c0 0.85-0.95 1.35-1.65 0.88l-7.9-5.4a1.05 1.05 0 0 1 0-1.76l7.9-5.4c0.7-0.47 1.65 0.03 1.65 0.88Z"
+            fill="currentColor"
+            stroke="none"
+          />
+        </svg>
+      </button>
+
+      <button class="btn btn-play" id="btn-play" type="button" data-playing="false" aria-label="Воспроизведение">
+        <svg class="icon-play" viewBox="0 0 24 24" aria-hidden="true">
+          <path
+            d="M7.2 5.1v13.8c0 0.9 1 1.45 1.75 0.95l10.3-6.9a1.15 1.15 0 0 0 0-1.9L8.95 4.15C8.2 3.65 7.2 4.2 7.2 5.1Z"
+            fill="currentColor"
+            stroke="none"
+          />
+        </svg>
+        <svg class="icon-pause" viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="6.4" y="4.8" width="3.9" height="14.4" rx="1.5" fill="currentColor" stroke="none" />
+          <rect x="13.7" y="4.8" width="3.9" height="14.4" rx="1.5" fill="currentColor" stroke="none" />
+        </svg>
+      </button>
+
+      <button class="btn btn-next" id="btn-next" type="button" aria-label="Следующий трек">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="17.5" y="5.6" width="1.9" height="12.8" rx="0.95" fill="currentColor" stroke="none" />
+          <path
+            d="M4.9 6.6v10.8c0 0.85 0.95 1.35 1.65 0.88l7.9-5.4a1.05 1.05 0 0 0 0-1.76l-7.9-5.4C5.85 5.75 4.9 6.25 4.9 6.6Z"
+            fill="currentColor"
+            stroke="none"
+          />
+        </svg>
+      </button>
+
+      <button class="btn btn-volume vol-3" id="btn-volume" type="button" aria-label="Звук Яндекс Музыки">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <!-- тонкий контур динамика в стиле Windows 11 Fluent -->
+          <path
+            class="speaker"
+            d="M4.1 9.4h3.05l4.3-3.55c0.45-0.38 1.1-0.06 1.1 0.53v11.24c0 0.59-0.65 0.91-1.1 0.53L7.15 14.6H4.1a1.05 1.05 0 0 1-1.05-1.05v-3.1A1.05 1.05 0 0 1 4.1 9.4Z"
+          />
+          <path class="wave wave-1" d="M14.9 9.6a3.4 3.4 0 0 1 0 4.8" />
+          <path class="wave wave-2" d="M17.25 7.25a6.7 6.7 0 0 1 0 9.5" />
+          <path class="wave wave-3" d="M19.6 4.9a10 10 0 0 1 0 14.2" />
+          <path class="mute-cross" d="M14.8 9.4l4.6 5.2M19.4 9.4l-4.6 5.2" />
+        </svg>
+      </button>
+    </div>
+
+    <script src="panel.js"></script>
+  </body>
+</html>

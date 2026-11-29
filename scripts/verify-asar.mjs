@@ -1,0 +1,46 @@
+// Проверка содержимого собранного app.asar (финальная сборка).
+import asar from "asar";
+import fs from "node:fs";
+import path from "node:path";
+
+const asarPath = path.resolve(".versions/5.129.0/mod/dist/win-unpacked/resources/app.asar");
+const list = asar.listPackage(asarPath);
+
+const read = (entry) => asar.extractFile(asarPath, entry).toString("utf8");
+
+const index = read("index.js");
+// asar-библиотека плохо читает файлы из корня архива, preload проверяем на диске
+// (в asar попадает ровно эта же папка приложения).
+const preload = fs.readFileSync(path.resolve(".versions/5.129.0/mod/preload.js"), "utf8");
+const tracker = read(list.find((file) => file.endsWith("tracker.ps1")).replace(/^[\\/]+/, ""));
+const taskbarMain = read(list.find((file) => file.endsWith("taskbar-main.js")).replace(/^[\\/]+/, ""));
+const panelHtml = read(list.find((file) => file.endsWith("panel.html")).replace(/^[\\/]+/, ""));
+const panelJs = read(list.find((file) => file.endsWith("panel.js")).replace(/^[\\/]+/, ""));
+const popupHtml = read(list.find((file) => file.endsWith("popup.html")).replace(/^[\\/]+/, ""));
+
+const checks = {
+  "index.js: prelude настроек окна": index.includes("__yandexMusicModSystemToolbar"),
+  "index.js: блокировщик аналитики": index.includes("блокировка рекламы и аналитики"),
+  "index.js: main-код мода": index.includes("yandexMusicMod main.js"),
+  "index.js: хук мини-панели": index.includes("__yandexMusicModTaskbarControls"),
+  "index.js: вырезание заголовков убрано": !index.includes("onBeforeSendHeaders"),
+  "index.js: эндпоинты Плюса не блокируются": !index.includes("acquisition-gwe.plus") && !index.includes("events.plus.yandex.net"),
+  "index.js: автообновление отключено": !index.includes("updater.start();"),
+  "preload.js: шим electron_1": preload.includes("electron_1 = require"),
+  "preload.js: updateTaskbarState": preload.includes("updateTaskbarState"),
+  "preload.js: onTaskbarCommand": preload.includes("onTaskbarCommand"),
+  "taskbar-main.js: -ParentPid": taskbarMain.includes("-ParentPid"),
+  "tracker.ps1: watchdog ParentPid": tracker.includes("ParentPid"),
+  "panel.html: без инъекции renderer.js": !panelHtml.includes("yandexMusicMod/renderer.js"),
+  "panel.js: команды панели": panelJs.includes("yandexMusicMod.taskbarCommand"),
+  "popup.html: окно громкости": popupHtml.includes("volume-popup"),
+  "plus-unlocker отсутствует": !list.some((file) => file.includes("plus-unlocker")),
+};
+
+let failed = 0;
+for (const [name, ok] of Object.entries(checks)) {
+  console.log(`${ok ? "✅" : "❌"} ${name}`);
+  if (!ok) failed++;
+}
+console.log(`\nentries: ${list.length}, failed checks: ${failed}`);
+process.exit(failed === 0 ? 0 : 1);

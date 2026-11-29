@@ -1,0 +1,137 @@
+/*
+ * Мини-панель управления музыкой на панели задач Windows 11.
+ * Дизайн: «с лёгкой рамкой» — компактная капсула цвета панели задач.
+ */
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+  font-family: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+
+body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.panel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  box-sizing: border-box;
+  width: 134px;
+  height: 38px;
+  padding: 0 3px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 5px;
+}
+
+.btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 32px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #f3f3f3;
+  cursor: default;
+  outline: none;
+  -webkit-appearance: none;
+  appearance: none;
+  transition:
+    background-color 90ms ease-out,
+    transform 90ms ease-out;
+}
+
+.btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.btn:active {
+  background: rgba(255, 255, 255, 0.04);
+  transform: scale(0.94);
+}
+
+.btn:focus,
+.btn:focus-visible {
+  outline: none;
+}
+
+.btn svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+  pointer-events: none;
+}
+
+/* ---------------------------------------------------- pause / play icons */
+
+.btn-play .icon-pause {
+  display: none;
+}
+
+.btn-play[data-playing="true"] .icon-play {
+  display: none;
+}
+
+.btn-play[data-playing="true"] .icon-pause {
+  display: block;
+}
+
+/* -------------------------------------------------------- volume icon */
+
+.btn-volume svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.btn-volume .speaker {
+  fill: none;
+}
+
+/* по умолчанию все «волны» и крестик скрыты */
+.btn-volume .wave,
+.btn-volume .mute-cross {
+  display: none;
+}
+
+/* 0% или Mute: динамик + крестик */
+.btn-volume.vol-mute .mute-cross {
+  display: block;
+}
+
+/* 1%–33%: одна полоса */
+.btn-volume.vol-1 .wave-1 {
+  display: block;
+}
+
+/* 34%–66%: две полосы */
+.btn-volume.vol-2 .wave-1,
+.btn-volume.vol-2 .wave-2 {
+  display: block;
+}
+
+/* 67%–100%: три полосы */
+.btn-volume.vol-3 .wave-1,
+.btn-volume.vol-3 .wave-2,
+.btn-volume.vol-3 .wave-3 {
+  display: block;
+}
