@@ -458,16 +458,19 @@ function createTaskbarControls(options) {
     const userDataPath = app.getPath("userData");
     const scriptPath = path.join(userDataPath, "yandex-music-mod-taskbar-tracker.ps1");
     try {
-      const source = fs.readFileSync(path.join(assetsDir, "tracker.ps1"), "utf8");
+      // fs.readFileSync("utf8") в Node/Electron НЕ срезает BOM (\uFEFF), если он уже был в исходнике.
+      // Срезаем любые ведущие BOM перед записью, иначе двойной \uFEFF\uFEFF ломает парсер PowerShell!
+      const rawSource = fs.readFileSync(path.join(assetsDir, "tracker.ps1"), "utf8");
+      const cleanSource = rawSource.replace(/^\uFEFF+/, "");
       let current = "";
       try {
         current = fs.readFileSync(scriptPath, "utf8");
       } catch {
         current = "";
       }
-      if (current !== "\uFEFF" + source && current !== source) {
+      if (current !== cleanSource) {
         fs.mkdirSync(userDataPath, { recursive: true });
-        fs.writeFileSync(scriptPath, "\uFEFF" + source, "utf8");
+        fs.writeFileSync(scriptPath, cleanSource, "utf8");
       }
       return scriptPath;
     } catch (error) {
@@ -616,15 +619,17 @@ function createTaskbarControls(options) {
       scheduleTrackerRestart();
     });
 
-    // Если PowerShell не успел отдать координаты — показываем панель в резервном месте.
-    if (trackerFallbackTimer) clearTimeout(trackerFallbackTimer);
-    trackerFallbackTimer = setTimeout(() => {
-      trackerFallbackTimer = null;
-      if (!lastAnchor && enabled) {
-        log("tracker did not report geometry in time, using fallback placement");
-        setPanelBoundsFallback();
-      }
-    }, TRACKER_FALLBACK_DELAY_MS);
+    // Если PowerShell не успел отдать координаты — показываем панель в резервном месте
+    // (не сбрасываем уже идущий таймер при перезапусках трекера).
+    if (!lastAnchor && !trackerFallbackTimer) {
+      trackerFallbackTimer = setTimeout(() => {
+        trackerFallbackTimer = null;
+        if (!lastAnchor && enabled) {
+          log("tracker did not report geometry in time, using fallback placement");
+          setPanelBoundsFallback();
+        }
+      }, TRACKER_FALLBACK_DELAY_MS);
+    }
   }
 
   function stopTracker() {

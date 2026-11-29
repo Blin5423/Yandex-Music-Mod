@@ -36,8 +36,10 @@ const checks = {
   "preload.js: updateTaskbarState": preload.includes("updateTaskbarState"),
   "preload.js: onTaskbarCommand": preload.includes("onTaskbarCommand"),
   "taskbar-main.js: -ParentPid": taskbarMain.includes("-ParentPid"),
-  "taskbar-main.js: раздвижная панель и openApp":
-    taskbarMain.includes("PANEL_EXPANDED_WIDTH") && taskbarMain.includes("openMusicWindow"),
+  "taskbar-main.js: раздвижная панель, openApp и очистка BOM":
+    taskbarMain.includes("PANEL_EXPANDED_WIDTH") &&
+    taskbarMain.includes("openMusicWindow") &&
+    taskbarMain.includes("replace(/^\\uFEFF+/"),
   "tracker.ps1: watchdog ParentPid и быстрый C# guard":
     tracker.includes("ParentPid") && tracker.includes("StartFastGuard") && tracker.includes("SetWindowRgn"),
   "panel.html: без инъекции renderer.js": !panelHtml.includes("yandexMusicMod/renderer.js"),

@@ -1,4 +1,4 @@
-﻿# Yandex Music Mod - taskbar geometry & native Z-order / hit-region guard.
+# Yandex Music Mod - taskbar geometry & native Z-order / hit-region guard.
 # IMPORTANT: Keep this file strictly ASCII so Windows PowerShell 5.1 parses it
 # identically regardless of BOM or system codepage.
 
