@@ -57,12 +57,18 @@ export function getProgress(): Result<{ duration: number; progress: number; posi
 }
 
 export function getTrackMeta(): Result<any, string> {
-  const player = document.querySelector(PLAYER_SELECTOR);
+  const player =
+    document.querySelector(PLAYER_SELECTOR) ?? document.querySelector('section[data-test-id="VIBE_PLAYERBAR"]');
   if (!player) {
     return err("Player element not found in DOM");
   }
 
-  const fiber = searchProperty(player, "entityMeta");
+  let fiber: any = null;
+  try {
+    fiber = searchProperty(player, "entityMeta");
+  } catch {
+    return err("Fiber not found");
+  }
   if (!fiber) {
     return err("Fiber not found");
   }
@@ -84,28 +90,30 @@ export function getTrackMeta(): Result<any, string> {
   }
 
   const entitySchema = z.object({
-    id: z.string(),
+    id: z.union([z.string(), z.number()]),
     title: z.string(),
-    durationMs: z.number(),
-    albumId: z.number(),
-    type: z.string(),
-    genre: z.string(),
-    isAvailable: z.boolean(),
-    artists: z.array(
-      z.object({
-        id: z.string(),
-        name: z.string(),
-      }),
-    ),
+    durationMs: z.number().optional(),
+    albumId: z.number().optional(),
+    type: z.string().optional(),
+    genre: z.string().nullable().optional(),
+    isAvailable: z.boolean().optional(),
+    artists: z
+      .array(
+        z.object({
+          id: z.union([z.string(), z.number()]),
+          name: z.string(),
+        }),
+      )
+      .optional(),
     albums: z
       .array(
         z.object({
           id: z.number(),
           title: z.string(),
           year: z.number().optional(),
-          isAvailable: z.boolean(),
-          genre: z.string().optional(),
-          trackCount: z.number(),
+          isAvailable: z.boolean().optional(),
+          genre: z.string().nullable().optional(),
+          trackCount: z.number().optional(),
         }),
       )
       .optional(),
@@ -117,6 +125,7 @@ export function getTrackMeta(): Result<any, string> {
     return err(`Validation error: ${validatedFiber.error.message} for ${JSON.stringify(meta, null, 2)}`);
   }
 
-  // convert proxy object meta to default object
-  return ok(JSON.parse(JSON.stringify({ ...meta })));
+  const plain = JSON.parse(JSON.stringify({ ...meta }));
+  plain.id = String(plain.id);
+  return ok(plain);
 }

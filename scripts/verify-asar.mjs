@@ -35,6 +35,13 @@ const checks = {
   "preload.js: шим electron_1": preload.includes("electron_1 = require"),
   "preload.js: updateTaskbarState": preload.includes("updateTaskbarState"),
   "preload.js: onTaskbarCommand": preload.includes("onTaskbarCommand"),
+  "preload.js: обои Моей волны": preload.includes("selectVibeWallpaper") && preload.includes("getVibeWallpaperDataUrl"),
+  "index.js: обработчики обоев Моей волны и скачивания":
+    index.includes("yandexMusicMod.selectVibeWallpaper") && index.includes("attached_pic"),
+  "renderer.js: починенное скачивание 5.129.0 и обои Моей волны":
+    rendererJs.includes("api.music.yandex.ru") &&
+    rendererJs.includes("vibeWallpaper/enabled") &&
+    rendererJs.includes("data-ymm-vibe-wallpaper"),
   "taskbar-main.js: -ParentPid": taskbarMain.includes("-ParentPid"),
   "taskbar-main.js: раздвижная панель, openApp и очистка BOM":
     taskbarMain.includes("PANEL_EXPANDED_WIDTH") &&

@@ -7,7 +7,7 @@ const axios = require("axios");
 
 // ffmpeg-static (либа которая бандлит бинарники ffmpeg)
 const pathToFfmpeg = require("ffmpeg-static").replaceAll("app.asar", "app.asar.unpacked");
-const { exec } = require("child_process");
+const { execFile } = require("child_process");
 console.log("bundled ffmpeg binary path:", pathToFfmpeg);
 
 const appFolder = electron.app.getPath("userData");
@@ -100,13 +100,17 @@ electron.ipcMain.handle("yandexMusicMod.openFolder", async (_ev, folderPath) => 
 electron.ipcMain.handle(
   "yandexMusicMod.downloadTrack",
   async (_ev, downloadInfo, trackMeta, customDownloadPath = null) => {
-    console.log("Backend get download request: ", downloadInfo.url);
+    const fileUrl = downloadInfo?.url || (Array.isArray(downloadInfo?.urls) ? downloadInfo.urls[0] : null);
+    console.log("Backend get download request: ", fileUrl);
+
+    if (!fileUrl) {
+      return { ok: false, error: "URL аудиофайла отсутствует в ответе сервера" };
+    }
 
     let saveFolder;
     if (customDownloadPath) {
       saveFolder = customDownloadPath;
     } else {
-      // Use saved download path from settings or fall back to legacy default
       try {
         const settings = JSON.parse(fs.readFileSync(settingsFilePath, "utf8"));
         saveFolder = settings.downloadFolderPath || process.env.USERPROFILE + "\\YandexMod Download";
@@ -118,141 +122,247 @@ electron.ipcMain.handle(
       fs.mkdirSync(saveFolder, { recursive: true });
     }
 
-    // Generate filename from trackMeta or use default
-    const fileExtension = downloadInfo.codec.includes("flac") ? "flac" : "mp3";
-    const trackFileName = sanitize(
-      `${trackMeta.artists.map((a) => a.name).join(", ")} - ${trackMeta.title} ${trackMeta.version || ""}`,
-    )
+    const codecStr = String(downloadInfo?.codec || "").toLowerCase();
+    const isFlac = codecStr.includes("flac");
+    const fileExtension = isFlac ? "flac" : "mp3";
+    const artistsStr = Array.isArray(trackMeta?.artists) ? trackMeta.artists.map((a) => a.name).join(", ") : "Unknown";
+    const trackFileName = sanitize(`${artistsStr} - ${trackMeta?.title || "Track"} ${trackMeta?.version || ""}`)
       .trim()
-      .substring(0, 250);
+      .substring(0, 240);
+
     const trackFilePath = path.join(saveFolder, `${trackFileName}.${fileExtension}`);
-    const trackTempFilePath = path.join(saveFolder, `${Math.random().toString(36).substring(2, 7)}.${fileExtension}`);
-    const trackCoverPath = path.join(saveFolder, `${trackFileName}.jpg`);
+    const randSuffix = Math.random().toString(36).substring(2, 9);
+    const rawExt = codecStr.includes("mp4") ? "mp4" : isFlac ? "flac" : codecStr.includes("aac") ? "m4a" : "mp3";
+    const trackRawTempPath = path.join(saveFolder, `.tmp_raw_${randSuffix}.${rawExt}`);
+    const trackCoverTempPath = path.join(saveFolder, `.tmp_cover_${randSuffix}.jpg`);
 
     try {
-      // Download file using axios with arraybuffer response type
-      const response = await axios.get(downloadInfo.url, {
+      const response = await axios.get(fileUrl, {
         responseType: "arraybuffer",
-        validateStatus: () => true, // Following neverthrow integration pattern
+        validateStatus: () => true,
       });
 
       if (response.status !== 200) {
         console.error(`Download failed with status: ${response.status}`);
-        return { ok: false, error: "Download failed" };
+        return { ok: false, error: `Ошибка скачивания (HTTP ${response.status})` };
       }
 
-      // Decrypt the data using the decryptYandexAudio function
-      const decryptedData = await decryptYandexAudio(response.data, downloadInfo.key);
+      // Расшифровка AES-CTR, если трек зашифрован (transport === "encraw" / есть ключ)
+      const audioBytes = downloadInfo?.key
+        ? Buffer.from(await decryptYandexAudio(response.data, downloadInfo.key))
+        : Buffer.from(response.data);
 
-      // Write decrypted data to file
-      fs.writeFile(trackFilePath, Buffer.from(decryptedData), (err) => {
-        if (err) {
-          console.error("Error saving decrypted file:", err);
-          return { ok: false, error: "Error saving decrypted file: " + err };
-        }
-        console.log("Download and Decryption Completed");
-      });
+      await fs.promises.writeFile(trackRawTempPath, audioBytes);
 
-      // 2. Copy/reencode audio using direct ffmpeg command
-      await new Promise((resolve, reject) => {
-        const ffmpegArgs = ["-i", JSON.stringify(trackFilePath), "-y", JSON.stringify(trackTempFilePath)];
-        const command = `${JSON.stringify(pathToFfmpeg)} ${ffmpegArgs.join(" ")}`;
+      const ffmpegArgs = ["-y", "-i", trackRawTempPath];
+      let hasCover = false;
 
-        console.log("Executing FFmpeg command:", command);
-
-        exec(command, (error, stdout, stderr) => {
-          if (error) {
-            console.error("FFmpeg stderr:", stderr);
-            console.error("FFmpeg error:", error);
-            reject(new Error(`FFmpeg process failed. Command: ${command}. Error: ${error.message}`));
-          } else {
-            resolve();
-          }
-        });
-      });
-
-      // Build ffmpeg arguments for adding metadata and cover
-      const ffmpegArgs = ["-i", JSON.stringify(trackTempFilePath)];
-
-      // === Download cover art ===
-      if (trackMeta.coverUri) {
+      // Скачиваем обложку во временный скрытый файл
+      const rawCoverUri = trackMeta?.coverUri || trackMeta?.ogImage || trackMeta?.albums?.[0]?.coverUri;
+      if (rawCoverUri) {
         try {
-          const url = `https://${trackMeta.coverUri.replaceAll("%%", "orig")}`;
-          const coverResponse = await axios.get(url, { responseType: "arraybuffer" });
-          fs.writeFileSync(trackCoverPath, coverResponse.data);
-
-          ffmpegArgs.push("-i", JSON.stringify(trackCoverPath));
-          ffmpegArgs.push("-map", "0:a", "-map", "1:v", "-y");
+          const coverUrl = rawCoverUri.startsWith("http")
+            ? rawCoverUri.replaceAll("%%", "1000x1000")
+            : `https://${rawCoverUri.replaceAll("%%", "1000x1000")}`;
+          const coverResponse = await axios.get(coverUrl, {
+            responseType: "arraybuffer",
+            validateStatus: () => true,
+          });
+          if (coverResponse.status === 200 && coverResponse.data?.byteLength > 0) {
+            await fs.promises.writeFile(trackCoverTempPath, Buffer.from(coverResponse.data));
+            hasCover = true;
+          }
         } catch (err) {
           console.warn("Failed to download cover art:", err);
         }
       }
 
-      // Add metadata
-      ffmpegArgs.push("-c", "copy");
-      ffmpegArgs.push("-id3v2_version", "3");
+      if (hasCover) {
+        ffmpegArgs.push("-i", trackCoverTempPath);
+        ffmpegArgs.push("-map", "0:a:0", "-map", "1:v:0");
+      } else {
+        ffmpegArgs.push("-map", "0:a:0", "-vn");
+      }
 
-      if (trackMeta.title) {
-        ffmpegArgs.push("-metadata", JSON.stringify(`title=${trackMeta.title}`));
+      // Кодек аудио: для чистого flac/mp3 копируем без потерь, для контейнеров flac-mp4 / aac-mp4 перепаковываем
+      if (isFlac) {
+        ffmpegArgs.push("-c:a", codecStr === "flac" ? "copy" : "flac");
+      } else {
+        if (codecStr === "mp3") {
+          ffmpegArgs.push("-c:a", "copy");
+        } else {
+          ffmpegArgs.push("-c:a", "libmp3lame", "-b:a", "320k");
+        }
+        ffmpegArgs.push("-id3v2_version", "3");
       }
-      if (trackMeta.version) {
-        ffmpegArgs.push("-metadata", JSON.stringify(`subtitle=${trackMeta.version}`));
-      }
-      if (trackMeta.artists && trackMeta.artists.length > 0) {
-        ffmpegArgs.push("-metadata", JSON.stringify(`artist=${trackMeta.artists.map((a) => a.name).join("/")}`));
-      }
-      if (trackMeta.albums?.[0]?.title) {
-        ffmpegArgs.push("-metadata", JSON.stringify(`album=${trackMeta.albums[0].title}`));
-      }
-      if (trackMeta.albums?.[0]?.genre) {
-        ffmpegArgs.push("-metadata", JSON.stringify(`genre=${trackMeta.albums[0].genre}`));
-      }
-      if (trackMeta.albums?.[0]?.trackPosition?.index) {
-        ffmpegArgs.push("-metadata", JSON.stringify(`track=${trackMeta.albums[0].trackPosition.index}`));
-      }
-      if (trackMeta.albums?.[0]?.year) {
-        ffmpegArgs.push("-metadata", JSON.stringify(`date=${trackMeta.albums[0].year}`));
-      }
-      if (trackMeta.albums?.[0]?.releaseDate) {
-        ffmpegArgs.push("-metadata", JSON.stringify(`releaseDate=${trackMeta.albums[0].releaseDate}`));
-      }
-      ffmpegArgs.push("-metadata", JSON.stringify("encoded_by=yandexMusicMod"));
 
-      ffmpegArgs.push(JSON.stringify(trackFilePath));
+      if (hasCover) {
+        ffmpegArgs.push("-c:v", "mjpeg", "-disposition:v:0", "attached_pic");
+      }
 
-      console.log("ffmpegArgs", ffmpegArgs);
+      if (trackMeta?.title) {
+        ffmpegArgs.push("-metadata", `title=${trackMeta.title}`);
+      }
+      if (trackMeta?.version) {
+        ffmpegArgs.push("-metadata", `subtitle=${trackMeta.version}`);
+      }
+      if (Array.isArray(trackMeta?.artists) && trackMeta.artists.length > 0) {
+        ffmpegArgs.push("-metadata", `artist=${trackMeta.artists.map((a) => a.name).join("/")}`);
+      }
+      if (trackMeta?.albums?.[0]?.title) {
+        ffmpegArgs.push("-metadata", `album=${trackMeta.albums[0].title}`);
+      }
+      if (trackMeta?.albums?.[0]?.genre) {
+        ffmpegArgs.push("-metadata", `genre=${trackMeta.albums[0].genre}`);
+      }
+      if (trackMeta?.albums?.[0]?.trackPosition?.index) {
+        ffmpegArgs.push("-metadata", `track=${trackMeta.albums[0].trackPosition.index}`);
+      }
+      if (trackMeta?.albums?.[0]?.year) {
+        ffmpegArgs.push("-metadata", `date=${trackMeta.albums[0].year}`);
+      }
+      ffmpegArgs.push("-metadata", "encoded_by=yandexMusicMod");
+      ffmpegArgs.push(trackFilePath);
 
-      // Execute ffmpeg command to add metadata and cover
       await new Promise((resolve, reject) => {
-        const command = `${pathToFfmpeg} ${ffmpegArgs.join(" ")}`;
-
-        console.log("Executing FFmpeg metadata command:", command);
-
-        exec(command, (error, stdout, stderr) => {
+        execFile(pathToFfmpeg, ffmpegArgs, { windowsHide: true }, (error, _stdout, stderr) => {
           if (error) {
-            console.error("FFmpeg metadata stderr:", stderr);
-            console.error("FFmpeg metadata error:", error);
-            reject(new Error(`FFmpeg metadata process failed. Command: ${command}. Error: ${error.message}`));
+            console.error("FFmpeg stderr:", stderr);
+            reject(new Error(`FFmpeg error: ${error.message}`));
           } else {
-            // Clean up temporary files
-            if (fs.existsSync(trackTempFilePath)) {
-              fs.unlinkSync(trackTempFilePath);
-            }
-
             resolve();
           }
         });
-
-        console.log("Download completed.");
       });
     } catch (err) {
       console.error("Download or decryption failed:", err);
-      return { ok: false, error: "Download or decryption failed: " + err };
+      return { ok: false, error: "Download or decryption failed: " + (err?.message || err) };
+    } finally {
+      for (const tmp of [trackRawTempPath, trackCoverTempPath]) {
+        try {
+          if (fs.existsSync(tmp)) fs.unlinkSync(tmp);
+        } catch {}
+      }
     }
 
     return { ok: true };
   },
 );
+
+// window API - обои главного экрана «Моей волны»
+const WALLPAPER_MIME_BY_EXT = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+  ".bmp": "image/bmp",
+  ".avif": "image/avif",
+};
+
+electron.ipcMain.handle("yandexMusicMod.selectVibeWallpaper", async () => {
+  const result = await electron.dialog.showOpenDialog({
+    properties: ["openFile"],
+    title: "Выберите картинку для фона Моей волны",
+    filters: [
+      {
+        name: "Изображения",
+        extensions: ["jpg", "jpeg", "png", "webp", "gif", "bmp", "avif"],
+      },
+    ],
+  });
+
+  if (result.canceled || !result.filePaths.length) {
+    return { success: false };
+  }
+
+  try {
+    const sourcePath = result.filePaths[0];
+    const ext = (path.extname(sourcePath) || ".jpg").toLowerCase();
+    const targetFileName = `vibe_wallpaper${ext}`;
+    const targetPath = path.join(appFolder, targetFileName);
+
+    // Удаляем старые файлы обоев с другими расширениями
+    for (const oldExt of Object.keys(WALLPAPER_MIME_BY_EXT)) {
+      const candidate = path.join(appFolder, `vibe_wallpaper${oldExt}`);
+      if (candidate !== targetPath && fs.existsSync(candidate)) {
+        try {
+          fs.unlinkSync(candidate);
+        } catch {}
+      }
+    }
+
+    fs.copyFileSync(sourcePath, targetPath);
+
+    const settings = JSON.parse(fs.readFileSync(settingsFilePath, "utf8") || "{}");
+    settings["vibeWallpaper/fileName"] = path.basename(sourcePath);
+    settings["vibeWallpaper/storedFile"] = targetFileName;
+    settings["vibeWallpaper/enabled"] = true;
+    settings["vibeWallpaper/updatedAt"] = Date.now();
+    fs.writeFileSync(settingsFilePath, JSON.stringify(settings, null, 2));
+
+    electron.BrowserWindow.getAllWindows().forEach((window) => {
+      window.webContents.send("yandexMusicMod.storageValueUpdated", "vibeWallpaper/enabled", true);
+      window.webContents.send("yandexMusicMod.storageValueUpdated", "vibeWallpaper/fileName", settings["vibeWallpaper/fileName"]);
+      window.webContents.send("yandexMusicMod.storageValueUpdated", "vibeWallpaper/updatedAt", settings["vibeWallpaper/updatedAt"]);
+    });
+
+    return {
+      success: true,
+      fileName: settings["vibeWallpaper/fileName"],
+    };
+  } catch (error) {
+    console.error("Failed to save vibe wallpaper:", error);
+    return { success: false, error: error.message };
+  }
+});
+
+electron.ipcMain.handle("yandexMusicMod.getVibeWallpaperDataUrl", async () => {
+  try {
+    const settings = JSON.parse(fs.readFileSync(settingsFilePath, "utf8") || "{}");
+    const storedFile = settings["vibeWallpaper/storedFile"];
+    if (!storedFile) return null;
+
+    const fullPath = path.join(appFolder, storedFile);
+    if (!fs.existsSync(fullPath)) return null;
+
+    const ext = path.extname(fullPath).toLowerCase();
+    const mime = WALLPAPER_MIME_BY_EXT[ext] || "image/jpeg";
+    const bytes = await fs.promises.readFile(fullPath);
+    return `data:${mime};base64,${bytes.toString("base64")}`;
+  } catch (error) {
+    console.error("Failed to read vibe wallpaper:", error);
+    return null;
+  }
+});
+
+electron.ipcMain.handle("yandexMusicMod.clearVibeWallpaper", async () => {
+  try {
+    for (const ext of Object.keys(WALLPAPER_MIME_BY_EXT)) {
+      const candidate = path.join(appFolder, `vibe_wallpaper${ext}`);
+      if (fs.existsSync(candidate)) {
+        try {
+          fs.unlinkSync(candidate);
+        } catch {}
+      }
+    }
+
+    const settings = JSON.parse(fs.readFileSync(settingsFilePath, "utf8") || "{}");
+    delete settings["vibeWallpaper/fileName"];
+    delete settings["vibeWallpaper/storedFile"];
+    settings["vibeWallpaper/updatedAt"] = Date.now();
+    fs.writeFileSync(settingsFilePath, JSON.stringify(settings, null, 2));
+
+    electron.BrowserWindow.getAllWindows().forEach((window) => {
+      window.webContents.send("yandexMusicMod.storageValueUpdated", "vibeWallpaper/fileName", null);
+      window.webContents.send("yandexMusicMod.storageValueUpdated", "vibeWallpaper/updatedAt", settings["vibeWallpaper/updatedAt"]);
+    });
+
+    return { success: true };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
 
 // window API - открытие папки для загрузки треков
 electron.ipcMain.on("yandexMusicMod.openDownloadDirectory", (_ev) => {

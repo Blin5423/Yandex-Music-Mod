@@ -7,6 +7,9 @@ declare global {
       downloadTrack: (downloadInfo: any, trackMeta: any, customDownloadPath?: string) => any;
       selectDownloadFolder: () => Promise<{ success: boolean; path: string | null }>;
       openFolder: (folderPath: string) => Promise<{ success: boolean; error?: string }>;
+      selectVibeWallpaper: () => Promise<{ success: boolean; fileName?: string; error?: string }>;
+      getVibeWallpaperDataUrl: () => Promise<string | null>;
+      clearVibeWallpaper: () => Promise<{ success: boolean; error?: string }>;
       updateTaskbarState: (state: {
         isPlaying: boolean;
         volume: number;

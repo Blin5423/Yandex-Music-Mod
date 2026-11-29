@@ -16,6 +16,7 @@ import { DiscordRPC } from "@ui/components/discord-rpc";
 import { Settings } from "@ui/components/settings";
 import { AutoLiker } from "@ui/components/auto-liker";
 import { TaskbarControls } from "@ui/components/taskbar-controls";
+import { VibeWallpaper } from "@ui/components/vibe-wallpaper";
 
 import { Button } from "./components/ui/button";
 
@@ -124,8 +125,9 @@ export default function App() {
             {devtoolsEnabled && <IPChecker />}
 
             <Downloader />
-            <DiscordRPC />
+            <VibeWallpaper />
             <TaskbarControls />
+            <DiscordRPC />
             <AutoLiker />
             <AutoBestQuality />
             <FontChanger />

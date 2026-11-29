@@ -156,7 +156,7 @@ export function Downloader() {
 
       const chunk = trackIds.slice(i, i + chunkSize);
 
-      var newTracks = await getTracksInfo(chunk, true);
+      var newTracks = await getTracksInfo(chunk, false);
 
       console.log("[Downloader] get tracks info", chunk, newTracks);
 
@@ -194,9 +194,9 @@ export function Downloader() {
       const downloadInfo = await getTrackUrl(tracks[i]!.id, quality);
 
       if (downloadInfo.isErr()) {
-        console.log("[Downloader] DownloadUrl not available", tracks[i]);
+        console.error("[Downloader] DownloadUrl not available", tracks[i], downloadInfo.error);
         toast.error("Не удалось получить ссылку для загрузки трека", {
-          description: trackTitle,
+          description: `${trackTitle} (${downloadInfo.error})`,
         });
         continue;
       }
@@ -222,6 +222,18 @@ export function Downloader() {
       downloadedTracks.push(tracks[i]!);
 
       await new Promise((resolve) => setTimeout(resolve, 300));
+    }
+
+    if (downloadedTracks.length > 0) {
+      toast.success(
+        downloadedTracks.length === 1 ? "Трек успешно скачан" : `Скачано треков: ${downloadedTracks.length}`,
+        {
+          description:
+            downloadedTracks.length === 1
+              ? `${downloadedTracks[0]!.artists.map((a: any) => a.name).join(", ")} - ${downloadedTracks[0]!.title}`
+              : undefined,
+        },
+      );
     }
   }
 

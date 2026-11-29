@@ -13,6 +13,11 @@ electron_1.contextBridge.exposeInMainWorld("yandexMusicMod", {
   selectDownloadFolder: () => electron_1.ipcRenderer.invoke("yandexMusicMod.selectDownloadFolder"),
   openFolder: (folderPath: string) => electron_1.ipcRenderer.invoke("yandexMusicMod.openFolder", folderPath),
 
+  // --- Обои главного экрана «Моей волны» ---
+  selectVibeWallpaper: () => electron_1.ipcRenderer.invoke("yandexMusicMod.selectVibeWallpaper"),
+  getVibeWallpaperDataUrl: () => electron_1.ipcRenderer.invoke("yandexMusicMod.getVibeWallpaperDataUrl"),
+  clearVibeWallpaper: () => electron_1.ipcRenderer.invoke("yandexMusicMod.clearVibeWallpaper"),
+
   // --- Мини-панель управления музыкой на панели задач Windows 11 ---
 
   // Отправляет в main-процесс актуальное состояние плеера (isPlaying / volume / muted / track).
