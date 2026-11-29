@@ -38,11 +38,12 @@ const checks = {
   "taskbar-main.js: -ParentPid": taskbarMain.includes("-ParentPid"),
   "taskbar-main.js: раздвижная панель и openApp":
     taskbarMain.includes("PANEL_EXPANDED_WIDTH") && taskbarMain.includes("openMusicWindow"),
-  "tracker.ps1: watchdog ParentPid": tracker.includes("ParentPid"),
+  "tracker.ps1: watchdog ParentPid и быстрый C# guard":
+    tracker.includes("ParentPid") && tracker.includes("StartFastGuard") && tracker.includes("SetWindowRgn"),
   "panel.html: без инъекции renderer.js": !panelHtml.includes("yandexMusicMod/renderer.js"),
   "panel.html: обложка и блок трека": panelHtml.includes("cover-img") && panelHtml.includes("track-title"),
   "panel.js: команды панели и раскрытие":
-    panelJs.includes("yandexMusicMod.taskbarCommand") && panelJs.includes("setExpanded") && panelJs.includes("openApp"),
+    panelJs.includes("yandexMusicMod.taskbarCommand") && panelJs.includes("openApp") && panelJs.includes("expanded"),
   "popup.html: окно громкости": popupHtml.includes("volume-popup"),
   "plus-unlocker отсутствует": !list.some((file) => file.includes("plus-unlocker")),
 };

@@ -1,7 +1,8 @@
 "use strict";
 
 // Панель управления музыкой на панели задач Windows 11 (renderer мини-панели).
-// Вариант 3: компактная капсула с обложкой, плавно раздвигающаяся влево при наведении.
+// Вариант 3: окно имеет постоянный размер (314×38) и никогда не двигается при наведении,
+// а пустая левая область в сложенном виде обрезается нативной Win32-маской (SetWindowRgn) в трекере.
 
 const { ipcRenderer } = require("electron");
 
@@ -10,8 +11,6 @@ const IPC = {
   stateToPanel: "yandexMusicMod.taskbarState",
   collapsePanel: "yandexMusicMod.taskbarCollapse",
 };
-
-const COLLAPSE_WINDOW_DELAY_MS = 220;
 
 const panelEl = document.getElementById("panel");
 const trackButton = document.getElementById("btn-track");
@@ -35,9 +34,6 @@ const state = {
 };
 
 let currentCoverUrl = "";
-let collapseTimer = null;
-let expandRaf = null;
-let isExpanded = false;
 
 function normalizeTrack(track) {
   if (!track || typeof track !== "object") return null;
@@ -114,50 +110,17 @@ function send(type, value) {
   ipcRenderer.send(IPC.commandFromPanel, { type, value });
 }
 
-function expandPanel() {
-  if (collapseTimer) {
-    clearTimeout(collapseTimer);
-    collapseTimer = null;
-  }
-  if (isExpanded) return;
-  isExpanded = true;
+panelEl.addEventListener("mouseenter", () => {
+  panelEl.classList.add("expanded");
+});
 
-  // Сначала расширяем окно в main-процессе влево, затем плавно выдвигаем текст
-  send("setExpanded", true);
-  if (expandRaf) cancelAnimationFrame(expandRaf);
-  expandRaf = requestAnimationFrame(() => {
-    expandRaf = requestAnimationFrame(() => {
-      expandRaf = null;
-      if (isExpanded) panelEl.classList.add("expanded");
-    });
-  });
-}
-
-function collapsePanel() {
-  if (!isExpanded) return;
-  isExpanded = false;
-
-  if (expandRaf) {
-    cancelAnimationFrame(expandRaf);
-    expandRaf = null;
-  }
-
-  // Сначала плавно складываем текст вправо, и только после анимации сужаем окно
+panelEl.addEventListener("mouseleave", () => {
   panelEl.classList.remove("expanded");
+});
 
-  if (collapseTimer) clearTimeout(collapseTimer);
-  collapseTimer = setTimeout(() => {
-    collapseTimer = null;
-    if (!isExpanded) send("setExpanded", false);
-  }, COLLAPSE_WINDOW_DELAY_MS);
-}
-
-panelEl.addEventListener("mouseenter", expandPanel);
-panelEl.addEventListener("mouseleave", collapsePanel);
-
-// Страховка от main-процесса, если курсор резко ушёл с окна без mouseleave
+// Страховка от нативного трекера, если курсор резко ушёл с окна без mouseleave
 ipcRenderer.on(IPC.collapsePanel, () => {
-  collapsePanel();
+  panelEl.classList.remove("expanded");
 });
 
 function bindPress(element, handler) {

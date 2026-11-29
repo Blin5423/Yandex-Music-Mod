@@ -106,12 +106,12 @@ function createTaskbarControls(options) {
   // ---------------------------------------------------------------- windows
 
   function getCurrentPanelWidth() {
-    return panelExpanded ? PANEL_EXPANDED_WIDTH : PANEL_COLLAPSED_WIDTH;
+    return PANEL_EXPANDED_WIDTH;
   }
 
   function createPanelWindow() {
     panelWindow = new BrowserWindow({
-      width: PANEL_COLLAPSED_WIDTH,
+      width: PANEL_EXPANDED_WIDTH,
       height: PANEL_HEIGHT,
       show: false,
       frame: false,
@@ -489,6 +489,16 @@ function createTaskbarControls(options) {
       return;
     }
 
+    // Трекер сообщает, что курсор покинул развёрнутую панель — плавно складываем CSS-блок
+    if (message.action === "collapse") {
+      if (panelWindow && !panelWindow.isDestroyed()) {
+        try {
+          panelWindow.webContents.send(IPC.collapseToPanel);
+        } catch {}
+      }
+      return;
+    }
+
     if (message.visible !== true) {
       lastAnchor = null;
       hidePanel();
@@ -571,6 +581,10 @@ function createTaskbarControls(options) {
           String(process.pid),
           "-PanelHwnd",
           String(getPanelHwnd() || 0),
+          "-CollapsedDip",
+          String(PANEL_COLLAPSED_WIDTH),
+          "-ExpandedDip",
+          String(PANEL_EXPANDED_WIDTH),
         ],
         { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] },
       );
