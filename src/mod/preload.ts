@@ -15,9 +15,14 @@ electron_1.contextBridge.exposeInMainWorld("yandexMusicMod", {
 
   // --- Мини-панель управления музыкой на панели задач Windows 11 ---
 
-  // Отправляет в main-процесс актуальное состояние плеера (isPlaying / volume / muted).
-  updateTaskbarState: (state: { isPlaying: boolean; volume: number; muted: boolean }) =>
-    electron_1.ipcRenderer.send("yandexMusicMod.taskbarState", state),
+  // Отправляет в main-процесс актуальное состояние плеера (isPlaying / volume / muted / track).
+  updateTaskbarState: (state: {
+    isPlaying: boolean;
+    volume: number;
+    muted: boolean;
+    hasNativePlayerBridge?: boolean;
+    track?: { title: string; artist: string; coverUrl: string | null } | null;
+  }) => electron_1.ipcRenderer.send("yandexMusicMod.taskbarState", state),
 
   // Подписка на команды с мини-панели (prev / togglePlay / next / setVolume / toggleMute / requestState).
   onTaskbarCommand: (cb: Function) => {

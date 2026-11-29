@@ -12,6 +12,11 @@ declare global {
         volume: number;
         muted: boolean;
         hasNativePlayerBridge?: boolean;
+        track?: {
+          title: string;
+          artist: string;
+          coverUrl: string | null;
+        } | null;
       }) => void;
       onTaskbarCommand: (cb: (command: string, value?: any) => void) => () => void;
     };
@@ -23,7 +28,12 @@ declare global {
       togglePlay: () => boolean;
       setVolume: (percent: number) => Promise<boolean>;
       toggleMute: () => Promise<boolean>;
-      getState: () => { isPlaying: boolean; volume: number; muted: boolean };
+      getState: () => {
+        isPlaying: boolean;
+        volume: number;
+        muted: boolean;
+        track?: { title: string; artist: string; coverUrl: string | null } | null;
+      };
     };
   }
 

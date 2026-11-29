@@ -17,7 +17,8 @@ const fs = require("fs");
 const path = require("path");
 const { spawn } = require("child_process");
 
-const PANEL_WIDTH = 134;
+const PANEL_COLLAPSED_WIDTH = 170;
+const PANEL_EXPANDED_WIDTH = 314;
 const PANEL_HEIGHT = 38;
 const PANEL_GAP = 5;
 
@@ -25,6 +26,7 @@ const POPUP_WIDTH = 240;
 const POPUP_HEIGHT = 46;
 const POPUP_GAP = 8;
 const POPUP_VISIBLE_MS = 1500;
+const HOVER_WATCH_INTERVAL_MS = 250;
 
 const TRACKER_RESTART_DELAY_MS = 3000;
 const TRACKER_FALLBACK_DELAY_MS = 5000;
@@ -43,6 +45,7 @@ const IPC = {
   commandFromPanel: "yandexMusicMod.taskbarCommand",
   commandToRenderer: "yandexMusicMod.taskbarCommand",
   stateToPanel: "yandexMusicMod.taskbarState",
+  collapseToPanel: "yandexMusicMod.taskbarCollapse",
   volumeToPopup: "yandexMusicMod.taskbarVolume",
 };
 
@@ -64,6 +67,9 @@ function createTaskbarControls(options) {
   let panelWindow = null;
   let popupWindow = null;
   let popupTimer = null;
+  let panelExpanded = false;
+  let hoverWatchTimer = null;
+  let outsideHoverTicks = 0;
 
   let trackerProcess = null;
   let trackerBuffer = "";
@@ -71,7 +77,7 @@ function createTaskbarControls(options) {
   let trackerFallbackTimer = null;
 
   let lastAnchor = null; // { x, y, h, dpi } в физических пикселях
-  let lastState = { isPlaying: false, volume: 100, muted: false };
+  let lastState = { isPlaying: false, volume: 100, muted: false, track: null };
   let pendingVolumeFeedback = 0;
   let ipcHandlersBound = false;
   let displayListenersBound = false;
@@ -99,9 +105,13 @@ function createTaskbarControls(options) {
 
   // ---------------------------------------------------------------- windows
 
+  function getCurrentPanelWidth() {
+    return panelExpanded ? PANEL_EXPANDED_WIDTH : PANEL_COLLAPSED_WIDTH;
+  }
+
   function createPanelWindow() {
     panelWindow = new BrowserWindow({
-      width: PANEL_WIDTH,
+      width: PANEL_COLLAPSED_WIDTH,
       height: PANEL_HEIGHT,
       show: false,
       frame: false,
@@ -231,27 +241,32 @@ function createTaskbarControls(options) {
    * Пересчитывает физические координаты WinAPI в логические DIP.
    * anchor: { x, y, h, dpi } — левая граница кнопки "^" и вертикальные границы
    * панели задач в физических пикселях.
+   *
+   * Правый край панели жёстко фиксируется в rightEdge, а расширение идёт влево —
+   * благодаря этому 4 кнопки справа не смещаются при раздвижении панели.
    */
   function setPanelBoundsFromAnchor(anchor) {
     if (!panelWindow || panelWindow.isDestroyed()) return;
 
     const display = getDisplay();
     const scale = getScale(anchor);
+    const width = getCurrentPanelWidth();
 
     const anchorX = anchor.x / scale;
     const taskbarTop = anchor.y / scale;
     const taskbarHeight = anchor.h / scale;
 
-    let x = Math.round(anchorX - PANEL_GAP - PANEL_WIDTH);
+    const rightEdge = Math.round(anchorX - PANEL_GAP);
+    let x = rightEdge - width;
     let y = Math.round(taskbarTop + (taskbarHeight - PANEL_HEIGHT) / 2);
 
     const bounds = display.bounds; // DIP
-    x = clamp(x, bounds.x, bounds.x + bounds.width - PANEL_WIDTH);
+    x = clamp(x, bounds.x, bounds.x + bounds.width - width);
     y = clamp(y, bounds.y, bounds.y + bounds.height - PANEL_HEIGHT);
 
     const current = panelWindow.getBounds();
-    if (current.x !== x || current.y !== y || current.width !== PANEL_WIDTH || current.height !== PANEL_HEIGHT) {
-      panelWindow.setBounds({ x, y, width: PANEL_WIDTH, height: PANEL_HEIGHT });
+    if (current.x !== x || current.y !== y || current.width !== width || current.height !== PANEL_HEIGHT) {
+      panelWindow.setBounds({ x, y, width, height: PANEL_HEIGHT });
     }
 
     if (!panelWindow.isVisible()) showPanelWindow();
@@ -280,6 +295,59 @@ function createTaskbarControls(options) {
     }
   }
 
+  function stopHoverWatch() {
+    outsideHoverTicks = 0;
+    if (hoverWatchTimer) {
+      clearInterval(hoverWatchTimer);
+      hoverWatchTimer = null;
+    }
+  }
+
+  function startHoverWatch() {
+    stopHoverWatch();
+    hoverWatchTimer = setInterval(() => {
+      if (!panelExpanded || !panelWindow || panelWindow.isDestroyed() || !panelWindow.isVisible()) {
+        stopHoverWatch();
+        return;
+      }
+
+      const cursor = screen.getCursorScreenPoint();
+      const bounds = panelWindow.getBounds();
+      const inside =
+        cursor.x >= bounds.x - 4 &&
+        cursor.x <= bounds.x + bounds.width + 4 &&
+        cursor.y >= bounds.y - 4 &&
+        cursor.y <= bounds.y + bounds.height + 4;
+
+      if (inside) {
+        outsideHoverTicks = 0;
+      } else {
+        outsideHoverTicks += 1;
+        if (outsideHoverTicks >= 2) {
+          stopHoverWatch();
+          try {
+            panelWindow.webContents.send(IPC.collapseToPanel);
+          } catch {
+            setPanelExpanded(false);
+          }
+        }
+      }
+    }, HOVER_WATCH_INTERVAL_MS);
+  }
+
+  function setPanelExpanded(nextExpanded) {
+    const normalized = nextExpanded === true;
+    if (panelExpanded === normalized) return;
+    panelExpanded = normalized;
+
+    if (panelExpanded) startHoverWatch();
+    else stopHoverWatch();
+
+    if (!panelWindow || panelWindow.isDestroyed()) return;
+    if (lastAnchor) setPanelBoundsFromAnchor(lastAnchor);
+    else if (panelWindow.isVisible()) setPanelBoundsFallback();
+  }
+
   /** Нативный Win32 HWND панели (нужен трекеру для проверки реального Z-order). */
   function getPanelHwnd() {
     if (!panelWindow || panelWindow.isDestroyed()) return 0;
@@ -303,12 +371,13 @@ function createTaskbarControls(options) {
     const display = getDisplay();
     const workArea = display.workArea;
     const bounds = display.bounds;
+    const width = getCurrentPanelWidth();
     const taskbarHeight = clamp(Math.round(bounds.height - workArea.height), 24, 96);
 
     const x = clamp(
-      workArea.x + workArea.width - PANEL_WIDTH - 8,
+      workArea.x + workArea.width - width - 8,
       bounds.x,
-      bounds.x + bounds.width - PANEL_WIDTH,
+      bounds.x + bounds.width - width,
     );
     const y = clamp(
       workArea.y + workArea.height + Math.round((taskbarHeight - PANEL_HEIGHT) / 2),
@@ -316,7 +385,7 @@ function createTaskbarControls(options) {
       bounds.y + bounds.height - PANEL_HEIGHT,
     );
 
-    panelWindow.setBounds({ x, y, width: PANEL_WIDTH, height: PANEL_HEIGHT });
+    panelWindow.setBounds({ x, y, width, height: PANEL_HEIGHT });
     if (!panelWindow.isVisible()) showPanelWindow();
 
     positionPopup();
@@ -329,9 +398,8 @@ function createTaskbarControls(options) {
     const display = getDisplay();
     const screenBounds = display.bounds;
 
-    // Центр кнопки звука: 4-я (последняя) кнопка капсулы.
-    const buttonWidth = (PANEL_WIDTH - 2 - 6) / 4;
-    const volumeCenterX = bounds.x + 1 + 3 + buttonWidth * 3.5;
+    // Кнопка звука всегда прижата к правому краю капсулы (1px рамка + 4px отступ + 15px центр кнопки = 20px).
+    const volumeCenterX = bounds.x + bounds.width - 20;
 
     let x = Math.round(volumeCenterX - POPUP_WIDTH / 2);
     let y = bounds.y - POPUP_GAP - POPUP_HEIGHT;
@@ -369,12 +437,19 @@ function createTaskbarControls(options) {
   }
 
   function hidePanel() {
+    panelExpanded = false;
+    stopHoverWatch();
     if (popupTimer) {
       clearTimeout(popupTimer);
       popupTimer = null;
     }
     if (popupWindow && !popupWindow.isDestroyed() && popupWindow.isVisible()) popupWindow.hide();
-    if (panelWindow && !panelWindow.isDestroyed() && panelWindow.isVisible()) panelWindow.hide();
+    if (panelWindow && !panelWindow.isDestroyed() && panelWindow.isVisible()) {
+      try {
+        panelWindow.webContents.send(IPC.collapseToPanel);
+      } catch {}
+      panelWindow.hide();
+    }
   }
 
   // ---------------------------------------------------------------- tracker
@@ -607,11 +682,34 @@ function createTaskbarControls(options) {
     return rendererHasNativePlayerBridge || nativePlayerStateSeen;
   }
 
+  function openMusicWindow() {
+    const musicWindow = getMusicWindow();
+    if (!musicWindow || musicWindow.isDestroyed()) return;
+    try {
+      if (!musicWindow.isVisible()) musicWindow.show();
+      if (musicWindow.isMinimized()) musicWindow.restore();
+      musicWindow.focus();
+    } catch (error) {
+      log("failed to open music window:", error && error.message);
+    }
+  }
+
   function handlePanelCommand(payload) {
     if (!payload || typeof payload.type !== "string") return;
 
     const { type, value } = payload;
+
+    if (type === "setExpanded") {
+      setPanelExpanded(value === true);
+      return;
+    }
+
     log("panel command:", type, value === undefined ? "" : String(value));
+
+    if (type === "openApp") {
+      openMusicWindow();
+      return;
+    }
 
     // Пред/пауза/след — через родной IPC-канал Яндекс Музыки: он работает даже
     // когда окно свёрнуто, узкое (<768px) или открыт VIBE_PLAYERBAR.
@@ -678,12 +776,22 @@ function createTaskbarControls(options) {
         rendererHasNativePlayerBridge = payload.hasNativePlayerBridge;
       }
 
+      const track =
+        payload.track && typeof payload.track === "object" && typeof payload.track.title === "string"
+          ? {
+              title: payload.track.title,
+              artist: typeof payload.track.artist === "string" ? payload.track.artist : "",
+              coverUrl: typeof payload.track.coverUrl === "string" ? payload.track.coverUrl : null,
+            }
+          : null;
+
       lastState = {
         // Если приложение уже присылало состояние по родному каналу, доверяем ему,
         // иначе используем значение из DOM-опроса нашего renderer-а.
         isPlaying: nativePlayerStateSeen ? lastState.isPlaying : payload.isPlaying === true,
         volume,
         muted: volume === 0 || payload.muted === true,
+        track,
       };
 
       sendStateToPanel();
@@ -715,6 +823,7 @@ function createTaskbarControls(options) {
     if (started) return;
     started = true;
     enabled = true;
+    panelExpanded = false;
 
     bindIpcHandlers();
     attachDisplayListeners();
@@ -731,6 +840,8 @@ function createTaskbarControls(options) {
 
   function stop() {
     started = false;
+    panelExpanded = false;
+    stopHoverWatch();
 
     if (popupTimer) {
       clearTimeout(popupTimer);

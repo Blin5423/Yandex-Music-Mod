@@ -1,8 +1,6 @@
 import { ThemeProvider } from "./contexts/ThemeContext";
-import { useQuery } from "@tanstack/react-query";
 
-import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@ui/components/ui/sheet";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@ui/components/ui/tooltip";
+import { Sheet, SheetContent, SheetTrigger } from "@ui/components/ui/sheet";
 import { ScrollArea } from "@ui/components/ui/scroll-area";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
@@ -22,34 +20,13 @@ import { TaskbarControls } from "@ui/components/taskbar-controls";
 import { Button } from "./components/ui/button";
 
 import logo from "@ui/assets/logo.png?inline";
-import discordBg from "@ui/assets/discord-bg.png?inline";
-
-import { FaDiscord, FaGithub } from "react-icons/fa";
-import { RxUpdate } from "react-icons/rx";
 
 const IS_DEV = false;
-const DISCORD_INVITE_URL = "https://discord.gg/4nK7nk2sY8";
-const GITHUB_REPO_URL = "https://github.com/Stephanzion/YandexMusicBetaMod/";
 
 export default function App() {
   const [mountNode, setMountNode] = useState<HTMLDivElement | null>(null);
   const [isSheetOpen, setIsSheetOpen] = useState(IS_DEV);
   const [devtoolsEnabled, setDevtoolsEnabled] = useState(false);
-
-  const appMetaQuery = useQuery({
-    queryKey: ["appMeta"],
-    queryFn: async () => {
-      const data = await fetch(
-        "https://raw.githubusercontent.com/Stephanzion/YandexMusicBetaMod/refs/heads/master/.meta/meta.json",
-      );
-      if (data.status !== 200) {
-        throw new Error("Failed to fetch app meta");
-      }
-      return data.json();
-    },
-    enabled: true,
-    retry: true,
-  });
 
   useEffect(() => {
     (async () => {
@@ -131,8 +108,8 @@ export default function App() {
             }}
           ></div>
 
-          <div className="bg-secondary/20 m-3 mb-0 flex justify-between rounded-md border px-4 py-2 shadow-sm">
-            <div className="flex items-center gap-2">
+          <div className="bg-secondary/20 m-3 mb-0 flex items-center rounded-md border px-4 py-2.5 shadow-sm">
+            <div className="flex items-center gap-2.5">
               <div
                 className="h-6 w-6 bg-contain bg-no-repeat"
                 style={{
@@ -140,61 +117,11 @@ export default function App() {
                 }}
               />
               <span className="text-foreground text-base font-semibold">Yandex Music Mod</span>
-              <span className="text-muted-foreground text-sm font-semibold">v{import.meta.env.VITE_MOD_VERSION}</span>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <Tooltip>
-                <TooltipTrigger>
-                  <Button
-                    variant="outline"
-                    size="icon"
-                    onClick={() => window.open(DISCORD_INVITE_URL, "_blank", "noreferrer")}
-                  >
-                    <FaDiscord className="text-blue-500 h-[1.3rem]! w-[1.3rem]!" fill="currentColor" />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent side="bottom">
-                  <p>Discord сервер</p>
-                </TooltipContent>
-              </Tooltip>
-
-              <Tooltip>
-                <TooltipTrigger>
-                  <Button
-                    variant="outline"
-                    size="icon"
-                    onClick={() => window.open(GITHUB_REPO_URL, "_blank", "noreferrer")}
-                  >
-                    <FaGithub className="text-foreground h-[1.3rem]! w-[1.3rem]!" fill="currentColor" />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent side="bottom">
-                  <p>Исходный код на Github</p>
-                </TooltipContent>
-              </Tooltip>
             </div>
           </div>
 
           <ScrollArea className="flex h-full flex-col gap-4 overflow-hidden overflow-x-auto overflow-y-auto rounded-md">
             {devtoolsEnabled && <IPChecker />}
-
-            {appMetaQuery.isSuccess &&
-              appMetaQuery.data &&
-              appMetaQuery.data.modStable !== import.meta.env.VITE_MOD_VERSION && (
-                <div
-                  className="m-4 py-4 px-5 flex flex-row justify-center items-center gap-3 bg-secondary border-border rounded-xl hover:scale-105 transition-all cursor-pointer"
-                  onClick={() => window.open(appMetaQuery.data.downloadUrl, "_blank", "noreferrer")}
-                >
-                  <RxUpdate className="text-foreground h-[2.5rem]! w-[2.5rem]!" fill="currentColor" />
-                  <div className="flex flex-col gap-1 justify-center items-start">
-                    <span className="text-foreground text-base font-semibold">
-                      Доступно обновление v{appMetaQuery.data.modStable}
-                    </span>
-                    <span className="text-muted-foreground text-sm">Нажмите, чтобы скачать новую версию мода</span>
-                  </div>
-                </div>
-              )}
 
             <Downloader />
             <DiscordRPC />
@@ -206,18 +133,6 @@ export default function App() {
             <Devtools />
 
             {devtoolsEnabled && <Playground />}
-
-            <div
-              className="m-4 py-3 flex flex-row justify-center items-center gap-4 border-violet-400 border-1 rounded-xl hover:scale-105 transition-all cursor-pointer opacity-75 dark:opacity-100"
-              style={{ backgroundImage: `url(${discordBg})`, backgroundSize: "cover" }}
-              onClick={() => window.open(DISCORD_INVITE_URL, "_blank", "noreferrer")}
-            >
-              <FaDiscord className="text-white h-[2.5rem]! w-[2.5rem]!" fill="currentColor" />
-              <div className="flex flex-col gap-1 justify-center items-start">
-                <span className="text-white text-lg font-semibold">Yandex Music Mod</span>
-                <span className="text-slate-200 text-sm mt-[-3px]">Присоединяйтесь к нам в Discord</span>
-              </div>
-            </div>
           </ScrollArea>
 
           <div className="m-4 flex flex-row">

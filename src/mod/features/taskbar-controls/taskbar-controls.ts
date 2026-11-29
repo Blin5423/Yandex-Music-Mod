@@ -36,11 +36,18 @@ type TaskbarPlayerApi = {
   state?: any;
 };
 
+export type TaskbarTrackInfo = {
+  title: string;
+  artist: string;
+  coverUrl: string | null;
+};
+
 export type TaskbarPlayerState = {
   isPlaying: boolean;
   volume: number;
   muted: boolean;
   hasNativePlayerBridge: boolean;
+  track: TaskbarTrackInfo | null;
 };
 
 let enabled = true;
@@ -327,15 +334,98 @@ export function togglePlay(): boolean {
   return clickInPlayerBar(PAUSE_BUTTON_SELECTOR) || clickInPlayerBar(PLAY_BUTTON_SELECTOR);
 }
 
+function normalizeCoverUri(rawUri: unknown): string | null {
+  if (typeof rawUri !== "string") return null;
+  const trimmed = rawUri.trim();
+  if (!trimmed) return null;
+  const withSize = trimmed.includes("%%") ? trimmed.replaceAll("%%", "100x100") : trimmed;
+  if (withSize.startsWith("http://") || withSize.startsWith("https://")) return withSize;
+  return `https://${withSize.replace(/^\/+/, "")}`;
+}
+
+function extractTrackInfoFromMeta(meta: any): TaskbarTrackInfo | null {
+  if (!meta || typeof meta !== "object") return null;
+  const rawTitle = typeof meta.title === "string" ? meta.title.trim() : "";
+  if (!rawTitle || rawTitle === "Промокод Upgrade") return null;
+
+  const version = typeof meta.version === "string" ? meta.version.trim() : "";
+  const title = version ? `${rawTitle} ${version}` : rawTitle;
+
+  const artist = Array.isArray(meta.artists)
+    ? meta.artists
+        .map((a: any) => (typeof a?.name === "string" ? a.name.trim() : ""))
+        .filter(Boolean)
+        .join(", ")
+    : typeof meta.artist === "string"
+      ? meta.artist.trim()
+      : "";
+
+  const coverUrl =
+    normalizeCoverUri(meta.coverUri) ??
+    normalizeCoverUri(meta.ogImage) ??
+    normalizeCoverUri(meta.albums?.[0]?.coverUri) ??
+    null;
+
+  return { title, artist, coverUrl };
+}
+
+function readTrackInfo(): TaskbarTrackInfo | null {
+  // 1. Основной источник: внутренний sonata store (работает даже при свёрнутом/узком окне)
+  const api = getPlayerApi();
+  if (api) {
+    try {
+      const playbackId = getPlaybackId();
+      const playbackState = typeof api.getState === "function" ? api.getState(playbackId) : api.state;
+      const currentEntity =
+        playbackState?.queueState?.currentEntity?.value ?? playbackState?.state?.queueState?.currentEntity?.value;
+      const meta =
+        currentEntity?.entity?.data?.meta ??
+        currentEntity?.entity?.meta ??
+        currentEntity?.data?.meta ??
+        currentEntity?.meta;
+      const parsed = extractTrackInfoFromMeta(meta);
+      if (parsed) return parsed;
+    } catch {
+      // переходим к резервным источникам
+    }
+  }
+
+  // 2. Резерв: entityMeta из плеер-баров
+  for (const playerBar of getPlayerBarRoots()) {
+    const props = trySearchProperty(playerBar, "entityMeta") as any;
+    const parsed = extractTrackInfoFromMeta(props?.entityMeta);
+    if (parsed) return parsed;
+  }
+
+  // 3. Резерв: системный MediaSession браузера
+  try {
+    const msMeta = typeof navigator !== "undefined" ? navigator.mediaSession?.metadata : null;
+    if (msMeta && typeof msMeta.title === "string" && msMeta.title.trim()) {
+      const artwork = Array.isArray(msMeta.artwork) && msMeta.artwork.length > 0 ? msMeta.artwork[0]?.src : null;
+      return {
+        title: msMeta.title.trim(),
+        artist: typeof msMeta.artist === "string" ? msMeta.artist.trim() : "",
+        coverUrl: normalizeCoverUri(artwork),
+      };
+    }
+  } catch {
+    // ignore
+  }
+
+  return null;
+}
+
 function readState(): TaskbarPlayerState {
   const volume = readVolumePercent();
   const isPlaying = readIsPlaying();
+  const track = readTrackInfo() ?? lastSentState?.track ?? null;
 
   return {
     isPlaying: isPlaying ?? lastSentState?.isPlaying ?? false,
     volume: volume ?? lastSentState?.volume ?? 100,
     muted: (volume ?? lastSentState?.volume ?? 100) === 0,
     hasNativePlayerBridge: readHasNativePlayerBridge(),
+    track,
   };
 }
 

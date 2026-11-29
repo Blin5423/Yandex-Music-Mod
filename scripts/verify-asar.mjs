@@ -17,6 +17,7 @@ const taskbarMain = read(list.find((file) => file.endsWith("taskbar-main.js")).r
 const panelHtml = read(list.find((file) => file.endsWith("panel.html")).replace(/^[\\/]+/, ""));
 const panelJs = read(list.find((file) => file.endsWith("panel.js")).replace(/^[\\/]+/, ""));
 const popupHtml = read(list.find((file) => file.endsWith("popup.html")).replace(/^[\\/]+/, ""));
+const rendererJs = read(list.find((file) => file.endsWith("yandexMusicMod/renderer.js") || file.endsWith("yandexMusicMod\\renderer.js")).replace(/^[\\/]+/, ""));
 
 const checks = {
   "index.js: prelude настроек окна": index.includes("__yandexMusicModSystemToolbar"),
@@ -26,13 +27,22 @@ const checks = {
   "index.js: вырезание заголовков убрано": !index.includes("onBeforeSendHeaders"),
   "index.js: эндпоинты Плюса не блокируются": !index.includes("acquisition-gwe.plus") && !index.includes("events.plus.yandex.net"),
   "index.js: автообновление отключено": !index.includes("updater.start();"),
+  "index.js: нет рекламы GitHub автора в RPC": !index.includes("Stephanzion/YandexMusicBetaMod"),
+  "renderer.js: нет рекламы Discord/GitHub и проверки чужих обновлений":
+    !rendererJs.includes("discord.gg/4nK7nk2sY8") &&
+    !rendererJs.includes("Stephanzion/YandexMusicBetaMod") &&
+    !rendererJs.includes(".meta/meta.json"),
   "preload.js: шим electron_1": preload.includes("electron_1 = require"),
   "preload.js: updateTaskbarState": preload.includes("updateTaskbarState"),
   "preload.js: onTaskbarCommand": preload.includes("onTaskbarCommand"),
   "taskbar-main.js: -ParentPid": taskbarMain.includes("-ParentPid"),
+  "taskbar-main.js: раздвижная панель и openApp":
+    taskbarMain.includes("PANEL_EXPANDED_WIDTH") && taskbarMain.includes("openMusicWindow"),
   "tracker.ps1: watchdog ParentPid": tracker.includes("ParentPid"),
   "panel.html: без инъекции renderer.js": !panelHtml.includes("yandexMusicMod/renderer.js"),
-  "panel.js: команды панели": panelJs.includes("yandexMusicMod.taskbarCommand"),
+  "panel.html: обложка и блок трека": panelHtml.includes("cover-img") && panelHtml.includes("track-title"),
+  "panel.js: команды панели и раскрытие":
+    panelJs.includes("yandexMusicMod.taskbarCommand") && panelJs.includes("setExpanded") && panelJs.includes("openApp"),
   "popup.html: окно громкости": popupHtml.includes("volume-popup"),
   "plus-unlocker отсутствует": !list.some((file) => file.includes("plus-unlocker")),
 };
