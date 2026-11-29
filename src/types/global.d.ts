@@ -67,6 +67,7 @@ declare global {
       onTaskbarCommand: (cb: (command: string, value?: any) => void) => () => void;
       updatePipState: (state: any) => void;
       resetPipPosition: () => Promise<{ ok: boolean }>;
+      enterPipMode: () => Promise<{ ok: boolean }>;
       onPipCommand: (cb: (command: string, value?: any) => void) => () => void;
     };
     VERSION: string;

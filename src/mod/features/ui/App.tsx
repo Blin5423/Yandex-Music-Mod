@@ -29,6 +29,7 @@ const IS_DEV = false;
 
 function ModAppContent() {
   const [mountNode, setMountNode] = useState<HTMLDivElement | null>(null);
+  const [titlebarPipNode, setTitlebarPipNode] = useState<HTMLDivElement | null>(null);
   const [isSheetOpen, setIsSheetOpen] = useState(IS_DEV);
   const [devtoolsEnabled, setDevtoolsEnabled] = useState(false);
   const [pipActive, setPipActive] = useState(false);
@@ -52,8 +53,11 @@ function ModAppContent() {
   useEffect(() => {
     const targetSelector = 'div[class*="NavbarDesktopUserWidget_userProfileContainer"]';
     const containerId = "mod-sheet-container";
+    const titleBarSelector = 'div[class*="TitleBar_root__"]';
+    const titleBarPipId = "mod-titlebar-pip-container";
 
-    const checkAndPlaceButton = () => {
+    const checkAndPlaceButtons = () => {
+      // 1. Кнопка «Меню мода» в левой боковой панели
       const targetElement = IS_DEV ? document.body : document.querySelector(targetSelector);
       let container = document.getElementById(containerId) as HTMLDivElement | null;
 
@@ -68,16 +72,36 @@ function ModAppContent() {
         }
         setMountNode(container);
       } else {
-        if (container) {
-          container.remove();
-        }
+        if (container) container.remove();
         setMountNode(null);
+      }
+
+      // 2. Иконка мини-плеера в правом верхнем углу рядом со сворачиванием и крестиком
+      const titleBar = document.querySelector(titleBarSelector) as HTMLElement | null;
+      let pipHost = document.getElementById(titleBarPipId) as HTMLDivElement | null;
+
+      if (titleBar) {
+        if (!pipHost) {
+          pipHost = document.createElement("div");
+          pipHost.id = titleBarPipId;
+          pipHost.style.display = "flex";
+          pipHost.style.height = "100%";
+          pipHost.style.alignItems = "center";
+          (pipHost.style as any).webkitAppRegion = "no-drag";
+          titleBar.insertBefore(pipHost, titleBar.firstElementChild);
+        } else if (pipHost.parentElement !== titleBar) {
+          titleBar.insertBefore(pipHost, titleBar.firstElementChild);
+        }
+        setTitlebarPipNode(pipHost);
+      } else {
+        if (pipHost) pipHost.remove();
+        setTitlebarPipNode(null);
       }
     };
 
-    checkAndPlaceButton();
+    checkAndPlaceButtons();
 
-    const observer = new MutationObserver(checkAndPlaceButton);
+    const observer = new MutationObserver(checkAndPlaceButtons);
 
     observer.observe(document.body, {
       childList: true,
@@ -86,53 +110,57 @@ function ModAppContent() {
 
     return () => {
       observer.disconnect();
-      const container = document.getElementById(containerId);
-      if (container) {
-        container.remove();
-      }
+      document.getElementById(containerId)?.remove();
+      document.getElementById(titleBarPipId)?.remove();
     };
   }, []);
 
   const sheetTrigger = (
-    <div className="flex w-full items-center gap-1.5">
-      <SheetTrigger className="relative flex flex-1 items-center justify-center gap-2.5 rounded-full border-2 border-[var(--ym-outline-color-primary-disabled)] p-[5px] text-[var(--ym-controls-color-primary-text-enabled_variant)] transition-colors duration-100 ease-in-out hover:bg-[var(--ym-surface-color-primary-enabled-list)] px-4">
-        <div
-          className="h-[25px] w-[25px] shrink-0 bg-contain bg-no-repeat"
-          style={{
-            backgroundImage: `url(${logo})`,
-          }}
-        ></div>
-        <span className="trigger-text hidden truncate lg:inline">Меню мода</span>
-        {hasUpdate && (
-          <span
-            className="h-2.5 w-2.5 shrink-0 rounded-full"
-            style={{ backgroundColor: "#fed42b", boxShadow: "0 0 8px #fed42b" }}
-            title="Доступно обновление мода"
-          />
-        )}
-      </SheetTrigger>
-      <button
-        type="button"
-        onClick={() => {
-          const next = !pipActive;
-          setPipActive(next);
-          window.yandexMusicMod.setStorageValue("pipPlayer/enabled", next);
-        }}
-        title={pipActive ? "Скрыть мини-плеер поверх окон" : "Открыть мини-плеер поверх окон"}
-        className="flex h-[39px] w-[39px] shrink-0 items-center justify-center rounded-full border-2 border-[var(--ym-outline-color-primary-disabled)] transition-colors duration-100 ease-in-out hover:bg-[var(--ym-surface-color-primary-enabled-list)]"
+    <SheetTrigger className="relative flex w-full items-center justify-center gap-2.5 rounded-full border-2 border-[var(--ym-outline-color-primary-disabled)] p-[5px] text-[var(--ym-controls-color-primary-text-enabled_variant)] transition-colors duration-100 ease-in-out hover:bg-[var(--ym-surface-color-primary-enabled-list)] px-6">
+      <div
+        className="h-[25px] w-[25px] shrink-0 bg-contain bg-no-repeat"
         style={{
-          color: pipActive ? "#fed42b" : "var(--ym-controls-color-primary-text-enabled_variant)",
-          borderColor: pipActive ? "rgba(254, 212, 43, 0.55)" : undefined,
+          backgroundImage: `url(${logo})`,
         }}
-      >
-        <PictureInPicture2 className="h-4 w-4" />
-      </button>
-    </div>
+      ></div>
+      <span className="trigger-text hidden truncate lg:inline">Меню мода</span>
+      {hasUpdate && (
+        <span
+          className="h-2.5 w-2.5 shrink-0 rounded-full"
+          style={{ backgroundColor: "#fed42b", boxShadow: "0 0 8px #fed42b" }}
+          title="Доступно обновление мода"
+        />
+      )}
+    </SheetTrigger>
+  );
+
+  const titlebarPipButton = (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        void window.yandexMusicMod.enterPipMode();
+      }}
+      onDoubleClick={(e) => e.stopPropagation()}
+      title="Свернуть в мини-плеер"
+      aria-label="Свернуть в мини-плеер"
+      className="flex h-full cursor-pointer items-center justify-center border-0 bg-transparent p-0 transition-colors hover:bg-[var(--ym-controls-color-secondary-default-hovered)]"
+      style={
+        {
+          width: "2.875rem",
+          color: pipActive ? "#fed42b" : "var(--ym-controls-color-primary-text-enabled_variant)",
+          WebkitAppRegion: "no-drag",
+        } as React.CSSProperties
+      }
+    >
+      <PictureInPicture2 className="h-[15px] w-[15px]" />
+    </button>
   );
 
   return (
     <Sheet open={isSheetOpen} onOpenChange={setIsSheetOpen}>
       {mountNode && createPortal(sheetTrigger, mountNode)}
+      {titlebarPipNode && createPortal(titlebarPipButton, titlebarPipNode)}
       <SheetContent side="left" className="w-full" onOpenAutoFocus={(e) => e.preventDefault()}>
         <div
           id="header"

@@ -16,7 +16,12 @@ const ICONS = {
 
 let currentStyle = "glass";
 let currentOpacity = 94;
+let currentWinWidth = 364;
+let currentWinHeight = 122;
+let currentBaseWidth = 364;
+let currentBaseHeight = 122;
 let builtStyle = null;
+let isWindowDragging = false;
 
 let state = {
   isPlaying: false,
@@ -319,18 +324,21 @@ function bindCardInteractions() {
     });
   });
 
-  // Для «Островка» (island): плавное раскрытие и прозрачность кликов вокруг капсулы
+  // Для «Островка» (island): плавное раскрытие и прозрачность кликов вокруг капсулы.
+  // Во время зажатия/перетаскивания блокируем авто-раскрытие, чтобы окно не расширялось под курсором!
   if (builtStyle === "island") {
     let collapseTimer = null;
     card.addEventListener("mouseenter", () => {
+      if (isWindowDragging) return;
       if (collapseTimer) clearTimeout(collapseTimer);
       ipcRenderer.send("yandexMusicMod.pipMousePassthrough", false);
       card.classList.add("expanded");
     });
     card.addEventListener("mouseleave", () => {
+      if (isWindowDragging) return;
       card.classList.remove("expanded");
       collapseTimer = setTimeout(() => {
-        if (!card.matches(":hover")) {
+        if (!isWindowDragging && !card.matches(":hover")) {
           ipcRenderer.send("yandexMusicMod.pipMousePassthrough", true);
         }
       }, 260);
@@ -350,36 +358,49 @@ function bindCardInteractions() {
     { passive: false },
   );
 
-  // Перетаскивание окна за свободное место карточки (без -webkit-app-region, чтобы :hover работал везде!)
-  let isDragging = false;
+  // Перетаскивание окна vs клик по мини-плееру для возврата в основное окно Яндекс Музыки
+  let downScreenX = 0;
+  let downScreenY = 0;
+  let didDragMove = false;
+
   card.addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return;
     if (e.target.closest("button") || e.target.closest(".js-seek")) return;
-    isDragging = true;
+    isWindowDragging = true;
+    didDragMove = false;
+    downScreenX = e.screenX;
+    downScreenY = e.screenY;
     try {
       card.setPointerCapture(e.pointerId);
     } catch {}
-    ipcRenderer.send("yandexMusicMod.pipDragStart", {
-      screenX: e.screenX,
-      screenY: e.screenY,
-    });
+    ipcRenderer.send("yandexMusicMod.pipDragStart");
   });
 
   card.addEventListener("pointermove", (e) => {
-    if (!isDragging) return;
-    ipcRenderer.send("yandexMusicMod.pipDragMove", {
-      screenX: e.screenX,
-      screenY: e.screenY,
-    });
+    if (!isWindowDragging) return;
+    if (!didDragMove && Math.hypot(e.screenX - downScreenX, e.screenY - downScreenY) >= 5) {
+      didDragMove = true;
+    }
+    if (didDragMove) {
+      ipcRenderer.send("yandexMusicMod.pipDragMove");
+    }
   });
 
   const finishDrag = (e) => {
-    if (!isDragging) return;
-    isDragging = false;
+    if (!isWindowDragging) return;
+    const wasClick = !didDragMove && e.type === "pointerup";
+    isWindowDragging = false;
+    didDragMove = false;
     try {
       card.releasePointerCapture(e.pointerId);
     } catch {}
     ipcRenderer.send("yandexMusicMod.pipDragEnd");
+
+    // Обычный клик по мини-окошку (без перетаскивания и мимо кнопок плеера)
+    // сразу возвращает основное окно Яндекс Музыки из трея!
+    if (wasClick) {
+      sendCommand("restoreMainApp");
+    }
   };
 
   card.addEventListener("pointerup", finishDrag);
@@ -423,6 +444,25 @@ function updateProgressOnly() {
   if (durEl) durEl.textContent = formatTime(dur);
 }
 
+function applyCustomDimensions(card) {
+  if (!card) return;
+  const pad = 12;
+  const availW = Math.max(140, currentWinWidth - pad);
+  const availH = Math.max(56, currentWinHeight - pad);
+  const baseW = Math.max(140, currentBaseWidth - pad);
+  const baseH = Math.max(56, currentBaseHeight - pad);
+  const scale = Math.min(2.2, Math.max(0.55, Math.min(availW / baseW, availH / baseH)));
+
+  card.style.zoom = scale.toFixed(3);
+  if (currentStyle !== "island") {
+    card.style.width = `${Math.round(availW / scale)}px`;
+    card.style.height = `${Math.round(availH / scale)}px`;
+  } else {
+    card.style.width = "";
+    card.style.height = "";
+  }
+}
+
 function updateView() {
   if (builtStyle !== currentStyle) {
     buildTemplate(currentStyle);
@@ -431,6 +471,7 @@ function updateView() {
   const card = document.getElementById("pipCard");
   if (!card) return;
 
+  applyCustomDimensions(card);
   card.style.opacity = (currentOpacity / 100).toFixed(2);
 
   const title = state.track?.title || "Нет активного трека";
@@ -510,6 +551,10 @@ ipcRenderer.on("yandexMusicMod.pipConfig", (_ev, cfg) => {
   if (typeof cfg?.opacity === "number") {
     currentOpacity = cfg.opacity;
   }
+  if (typeof cfg?.width === "number") currentWinWidth = cfg.width;
+  if (typeof cfg?.height === "number") currentWinHeight = cfg.height;
+  if (typeof cfg?.baseWidth === "number") currentBaseWidth = cfg.baseWidth;
+  if (typeof cfg?.baseHeight === "number") currentBaseHeight = cfg.baseHeight;
   updateView();
 });
 

@@ -1,12 +1,8 @@
 "use strict";
 
 /**
- * Плавающий мини-плеер поверх всех окон (Picture-in-Picture) с 5 стилями:
- *  1. glass  — Стеклянная карточка (356 x 116)
- *  2. poster — Обложка-квадрат (224 x 224)
- *  3. island — Островок-капсула (360 x 136 холст; в покое клики мимо капсулы проходят насквозь)
- *  4. lyrics — С текстом песни и адаптивным свечением (376 x 160)
- *  5. glow   — Как 4-я версия (адаптивное свечение), но без блока текста (376 x 102)
+ * Плавающий мини-плеер поверх всех окон (Picture-in-Picture) с 5 стилями
+ * и поддержкой пользовательских размеров окна (ширина x высота).
  */
 
 const fs = require("fs");
@@ -20,11 +16,22 @@ const STYLE_DIMENSIONS = {
   glow: { width: 380, height: 106 },
 };
 
+const MIN_WIDTH = 180;
+const MAX_WIDTH = 720;
+const MIN_HEIGHT = 72;
+const MAX_HEIGHT = 560;
+
 const NATIVE_PLAYER_ACTION_CHANNEL = "desktop:player:action";
 const NATIVE_ACTIONS = {
   prev: "MOVE_BACKWARD",
   next: "MOVE_FORWARD",
 };
+
+function clampInt(val, min, max, fallback) {
+  const n = Math.round(Number(val));
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
 
 function createPipPlayer(options) {
   const electron = options.electron;
@@ -37,9 +44,12 @@ function createPipPlayer(options) {
   let enabled = false;
   let currentStyle = "glass";
   let currentOpacity = 94;
+  let customSizes = {}; // { [style]: { width, height } }
   let lastPlayerState = null;
 
-  let dragAnchor = null; // { startScreenX, startScreenY, startWinX, startWinY }
+  // Фиксация координат и точного размера на время перетаскивания
+  // (защита от бага Electron setPosition на Windows с масштабированием 125%/150%)
+  let dragAnchor = null;
 
   function readSettings() {
     try {
@@ -75,10 +85,32 @@ function createPipPlayer(options) {
     currentStyle = STYLE_DIMENSIONS[st] ? st : "glass";
     const op = Number(s["pipPlayer/opacity"]);
     currentOpacity = Number.isFinite(op) ? Math.min(100, Math.max(50, Math.round(op))) : 94;
+    customSizes = s["pipPlayer/customSizes"] && typeof s["pipPlayer/customSizes"] === "object" ? s["pipPlayer/customSizes"] : {};
+  }
+
+  function getBaseDimensions(style) {
+    return STYLE_DIMENSIONS[style] || STYLE_DIMENSIONS.glass;
   }
 
   function getDimensionsForStyle(style) {
-    return STYLE_DIMENSIONS[style] || STYLE_DIMENSIONS.glass;
+    const base = getBaseDimensions(style);
+    const custom = customSizes?.[style];
+    if (custom && typeof custom === "object") {
+      return {
+        width: clampInt(custom.width, MIN_WIDTH, MAX_WIDTH, base.width),
+        height: clampInt(custom.height, MIN_HEIGHT, MAX_HEIGHT, base.height),
+      };
+    }
+    return { width: base.width, height: base.height };
+  }
+
+  function applyFixedWindowSize(win, x, y, width, height) {
+    if (!win || win.isDestroyed()) return;
+    try {
+      win.setMinimumSize(width, height);
+      win.setMaximumSize(width, height);
+    } catch {}
+    win.setBounds({ x: Math.round(x), y: Math.round(y), width, height }, false);
   }
 
   function getInitialBounds(style) {
@@ -132,11 +164,27 @@ function createPipPlayer(options) {
     } catch {}
   }
 
+  function hideMusicWindowsToTray() {
+    for (const win of getMusicWindows()) {
+      try {
+        if (!win.isDestroyed()) {
+          win.hide();
+        }
+      } catch {}
+    }
+  }
+
   function sendConfigToPip() {
     if (!pipWindow || pipWindow.isDestroyed()) return;
+    const dims = getDimensionsForStyle(currentStyle);
+    const baseDims = getBaseDimensions(currentStyle);
     pipWindow.webContents.send("yandexMusicMod.pipConfig", {
       style: currentStyle,
       opacity: currentOpacity,
+      width: dims.width,
+      height: dims.height,
+      baseWidth: baseDims.width,
+      baseHeight: baseDims.height,
     });
   }
 
@@ -165,7 +213,7 @@ function createPipPlayer(options) {
       const dims = getDimensionsForStyle(currentStyle);
       const b = pipWindow.getBounds();
       if (b.width !== dims.width || b.height !== dims.height) {
-        pipWindow.setBounds({ x: b.x, y: b.y, width: dims.width, height: dims.height }, false);
+        applyFixedWindowSize(pipWindow, b.x, b.y, dims.width, dims.height);
       }
       if (currentStyle !== "island") {
         pipWindow.setIgnoreMouseEvents(false);
@@ -187,13 +235,17 @@ function createPipPlayer(options) {
       y: bounds.y,
       width: bounds.width,
       height: bounds.height,
+      minWidth: bounds.width,
+      maxWidth: bounds.width,
+      minHeight: bounds.height,
+      maxHeight: bounds.height,
       show: false,
       frame: false,
       transparent: true,
       backgroundColor: "#00000000",
       hasShadow: false,
       resizable: false,
-      movable: true,
+      movable: false,
       minimizable: false,
       maximizable: false,
       fullscreenable: false,
@@ -259,12 +311,15 @@ function createPipPlayer(options) {
     const y = primary.y + primary.height - dims.height - 28;
     writeSettingPatch({ "pipPlayer/position": { x, y } });
     if (pipWindow && !pipWindow.isDestroyed()) {
-      pipWindow.setBounds({ x, y, width: dims.width, height: dims.height }, false);
+      applyFixedWindowSize(pipWindow, x, y, dims.width, dims.height);
     }
   }
 
   function dispatchNativeOrRenderer(command, value) {
-    if (command === "openApp") {
+    if (command === "openApp" || command === "restoreMainApp") {
+      enabled = false;
+      hidePipWindow();
+      writeSettingPatch({ "pipPlayer/enabled": false });
       openMusicWindow();
       return;
     }
@@ -276,7 +331,6 @@ function createPipPlayer(options) {
       return;
     }
 
-    // Для prev / next используем также родной канал Яндекс Музыки, чтобы работало мгновенно даже в трее
     if (NATIVE_ACTIONS[command]) {
       const musicWins = getMusicWindows();
       if (musicWins[0]) {
@@ -310,7 +364,7 @@ function createPipPlayer(options) {
 
     ipcMain.on("yandexMusicMod.pipMousePassthrough", (_ev, passthrough) => {
       if (!pipWindow || pipWindow.isDestroyed()) return;
-      if (currentStyle !== "island") {
+      if (currentStyle !== "island" || dragAnchor) {
         pipWindow.setIgnoreMouseEvents(false);
         return;
       }
@@ -321,24 +375,38 @@ function createPipPlayer(options) {
       }
     });
 
-    ipcMain.on("yandexMusicMod.pipDragStart", (_ev, point) => {
+    ipcMain.on("yandexMusicMod.pipDragStart", () => {
       if (!pipWindow || pipWindow.isDestroyed()) return;
+      const cursor = screen.getCursorScreenPoint();
       const b = pipWindow.getBounds();
+      const dims = getDimensionsForStyle(currentStyle);
       dragAnchor = {
-        startScreenX: Number(point?.screenX || 0),
-        startScreenY: Number(point?.screenY || 0),
+        startCursorX: cursor.x,
+        startCursorY: cursor.y,
         startWinX: b.x,
         startWinY: b.y,
+        lockedWidth: dims.width,
+        lockedHeight: dims.height,
       };
     });
 
-    ipcMain.on("yandexMusicMod.pipDragMove", (_ev, point) => {
+    ipcMain.on("yandexMusicMod.pipDragMove", () => {
       if (!dragAnchor || !pipWindow || pipWindow.isDestroyed()) return;
-      const dx = Number(point?.screenX || 0) - dragAnchor.startScreenX;
-      const dy = Number(point?.screenY || 0) - dragAnchor.startScreenY;
-      const nextX = Math.round(dragAnchor.startWinX + dx);
-      const nextY = Math.round(dragAnchor.startWinY + dy);
-      pipWindow.setPosition(nextX, nextY, false);
+      const cursor = screen.getCursorScreenPoint();
+      const nextX = Math.round(dragAnchor.startWinX + (cursor.x - dragAnchor.startCursorX));
+      const nextY = Math.round(dragAnchor.startWinY + (cursor.y - dragAnchor.startCursorY));
+      // ВАЖНО: используем setBounds с жёстко зафиксированными lockedWidth/lockedHeight,
+      // а НЕ setPosition — в Windows при масштабировании >100% setPosition в Electron
+      // округляет физические пиксели вверх и раздувает окно на +1px каждый кадр!
+      pipWindow.setBounds(
+        {
+          x: nextX,
+          y: nextY,
+          width: dragAnchor.lockedWidth,
+          height: dragAnchor.lockedHeight,
+        },
+        false,
+      );
     });
 
     ipcMain.on("yandexMusicMod.pipDragEnd", () => {
@@ -346,13 +414,26 @@ function createPipPlayer(options) {
         dragAnchor = null;
         return;
       }
+      const { lockedWidth, lockedHeight } = dragAnchor;
       dragAnchor = null;
       const b = pipWindow.getBounds();
+      applyFixedWindowSize(pipWindow, b.x, b.y, lockedWidth, lockedHeight);
       writeSettingPatch({ "pipPlayer/position": { x: b.x, y: b.y } });
     });
 
     ipcMain.handle("yandexMusicMod.pipResetPosition", () => {
       resetPosition();
+      return { ok: true };
+    });
+
+    // Вход в режим мини-плеера по кнопке в шапке окна:
+    // сразу показывает мини-плеер и прячет основное окно Яндекс Музыки в трей.
+    ipcMain.handle("yandexMusicMod.enterPipMode", () => {
+      loadConfigFromSettings();
+      enabled = true;
+      writeSettingPatch({ "pipPlayer/enabled": true });
+      ensurePipWindow();
+      hideMusicWindowsToTray();
       return { ok: true };
     });
   }

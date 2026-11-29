@@ -50,6 +50,7 @@ electron_1.contextBridge.exposeInMainWorld("yandexMusicMod", {
   // --- Плавающий мини-плеер поверх окон (Picture-in-Picture) ---
   updatePipState: (state: any) => electron_1.ipcRenderer.send("yandexMusicMod.pipState", state),
   resetPipPosition: () => electron_1.ipcRenderer.invoke("yandexMusicMod.pipResetPosition"),
+  enterPipMode: () => electron_1.ipcRenderer.invoke("yandexMusicMod.enterPipMode"),
   onPipCommand: (cb: Function) => {
     const listener = (_e: unknown, command: string, value: unknown) => cb(command, value);
     electron_1.ipcRenderer.on("yandexMusicMod.pipCommand", listener);

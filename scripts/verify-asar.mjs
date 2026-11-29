@@ -65,16 +65,25 @@ const checks = {
   "panel.js: команды панели и раскрытие":
     panelJs.includes("yandexMusicMod.taskbarCommand") && panelJs.includes("openApp") && panelJs.includes("expanded"),
   "popup.html: окно громкости": popupHtml.includes("volume-popup"),
-  "pip-main.js: 5 стилей мини-плеера (glass/poster/island/lyrics/glow)":
+  "pip-main.js: 5 стилей, фиксация размера и скрытие в трей":
     pipMain.includes("glass:") &&
     pipMain.includes("poster:") &&
     pipMain.includes("island:") &&
     pipMain.includes("lyrics:") &&
-    pipMain.includes("glow:"),
+    pipMain.includes("glow:") &&
+    pipMain.includes("lockedWidth") &&
+    pipMain.includes("enterPipMode") &&
+    !pipMain.includes(".setPosition("),
   "pip.html: без инъекции renderer.js": !pipHtml.includes("yandexMusicMod/renderer.js"),
-  "pip.js: отрисовка 5 стилей, перемотка и перетаскивание":
-    pipJs.includes("pipDragMove") && pipJs.includes("toggleLike") && pipJs.includes('"glow"'),
-  "preload.js: мост PiP мини-плеера": preload.includes("updatePipState") && preload.includes("onPipCommand"),
+  "pip.js: отрисовка 5 стилей, масштабирование размеров и возврат окна кликом":
+    pipJs.includes("pipDragMove") &&
+    pipJs.includes("applyCustomDimensions") &&
+    pipJs.includes("restoreMainApp") &&
+    pipJs.includes('"glow"'),
+  "preload.js: мост PiP мини-плеера":
+    preload.includes("updatePipState") && preload.includes("onPipCommand") && preload.includes("enterPipMode"),
+  "renderer.js: кнопка PiP в шапке окна и настройка размеров":
+    rendererJs.includes("TitleBar_root__") && rendererJs.includes("pipPlayer/customSizes"),
   "plus-unlocker отсутствует": !list.some((file) => file.includes("plus-unlocker")),
 };
 
