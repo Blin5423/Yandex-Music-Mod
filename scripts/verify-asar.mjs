@@ -36,12 +36,20 @@ const checks = {
   "preload.js: updateTaskbarState": preload.includes("updateTaskbarState"),
   "preload.js: onTaskbarCommand": preload.includes("onTaskbarCommand"),
   "preload.js: обои Моей волны": preload.includes("selectVibeWallpaper") && preload.includes("getVibeWallpaperDataUrl"),
+  "preload.js: автообновление 1-клик с GitHub":
+    preload.includes("checkModUpdate") && preload.includes("installModUpdate") && preload.includes("onUpdateProgress"),
   "index.js: обработчики обоев Моей волны и скачивания":
     index.includes("yandexMusicMod.selectVibeWallpaper") && index.includes("attached_pic"),
-  "renderer.js: починенное скачивание 5.129.0 и обои Моей волны":
+  "index.js: 1-клик апдейтер Blin5423/Yandex-Music-Mod":
+    index.includes("yandexMusicMod.checkModUpdate") &&
+    index.includes("yandexMusicMod.installModUpdate") &&
+    index.includes("Blin5423/Yandex-Music-Mod"),
+  "mod-build-info.json присутствует": list.some((file) => file.endsWith("mod-build-info.json")),
+  "renderer.js: починенное скачивание 5.129.0, обои и 1-клик обновление":
     rendererJs.includes("api.music.yandex.ru") &&
     rendererJs.includes("vibeWallpaper/enabled") &&
-    rendererJs.includes("data-ymm-vibe-wallpaper"),
+    rendererJs.includes("data-ymm-vibe-wallpaper") &&
+    rendererJs.includes("updater/autoCheck"),
   "taskbar-main.js: -ParentPid": taskbarMain.includes("-ParentPid"),
   "taskbar-main.js: раздвижная панель, openApp и очистка BOM":
     taskbarMain.includes("PANEL_EXPANDED_WIDTH") &&

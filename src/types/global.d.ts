@@ -10,6 +10,49 @@ declare global {
       selectVibeWallpaper: () => Promise<{ success: boolean; fileName?: string; error?: string }>;
       getVibeWallpaperDataUrl: () => Promise<string | null>;
       clearVibeWallpaper: () => Promise<{ success: boolean; error?: string }>;
+      getModVersionInfo: () => Promise<{
+        modVersion: string;
+        releaseTag: string;
+        appVersion: string;
+        repo: string;
+      }>;
+      checkModUpdate: () => Promise<{
+        ok: boolean;
+        hasUpdate: boolean;
+        currentVersion: string;
+        error?: string;
+        release?: {
+          id: number;
+          tag: string;
+          name: string;
+          body: string;
+          publishedAt: string | null;
+          htmlUrl: string;
+          assetName: string;
+          assetSize: number;
+          downloadUrl: string;
+          assetDigest: string | null;
+        };
+      }>;
+      installModUpdate: (releaseInfo: {
+        id: number;
+        tag: string;
+        name: string;
+        assetName: string;
+        assetSize: number;
+        downloadUrl: string;
+        assetDigest: string | null;
+      }) => Promise<{ ok: boolean; error?: string }>;
+      openExternalUrl: (url: string) => Promise<{ ok: boolean }>;
+      onUpdateProgress: (
+        cb: (payload: {
+          phase: "downloading" | "installing" | "error";
+          percent: number;
+          downloadedBytes?: number;
+          totalBytes?: number;
+          error?: string;
+        }) => void,
+      ) => () => void;
       updateTaskbarState: (state: {
         isPlaying: boolean;
         volume: number;

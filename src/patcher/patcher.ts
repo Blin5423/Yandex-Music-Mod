@@ -558,6 +558,26 @@ export async function processBuild(build: AppBuild) {
     recursive: true,
   });
 
+  // Метаданные текущей сборки мода для встроенной проверки обновлений с GitHub Releases.
+  const modVersionFilePath = path.join(modSorcesDir, "version.json");
+  const modVersionData = fs.existsSync(modVersionFilePath)
+    ? JSON.parse(fs.readFileSync(modVersionFilePath, "utf8"))
+    : { modVersion: "v5", releaseTag: "v5-auto-updater", repo: "Blin5423/Yandex-Music-Mod" };
+  fs.writeFileSync(
+    path.join(buildModdedDir, "app", "yandexMusicMod", "mod-build-info.json"),
+    JSON.stringify(
+      {
+        modVersion: modVersionData.modVersion || "v5",
+        releaseTag: modVersionData.releaseTag || modVersionData.modVersion || "v5-auto-updater",
+        repo: modVersionData.repo || "Blin5423/Yandex-Music-Mod",
+        appVersion: build.version,
+        builtAt: new Date().toISOString(),
+      },
+      null,
+      2,
+    ),
+  );
+
   const modRendererPath = path.join(buildModdedDir, "app", "yandexMusicMod", "renderer.js");
   const modRendererContents = `(function () {\n${fs.readFileSync(modRendererPath, "utf8")}\n})()`;
   fs.writeFileSync(modRendererPath, modRendererContents);

@@ -364,6 +364,445 @@ electron.ipcMain.handle("yandexMusicMod.clearVibeWallpaper", async () => {
   }
 });
 
+// ============================================================================
+// Обновление мода в 1 клик через GitHub Releases (Blin5423/Yandex-Music-Mod)
+// ============================================================================
+const nodeCrypto = require("crypto");
+const { spawn: spawnChild } = require("child_process");
+const originalFs = (() => {
+  try {
+    return require("original-fs");
+  } catch {
+    return fs;
+  }
+})();
+
+function resolveModResourcesDir() {
+  const candidates = [
+    path.join(__dirname, "app", "yandexMusicMod"),
+    path.join(__dirname, "..", "yandexMusicMod"),
+  ];
+  for (const candidate of candidates) {
+    try {
+      if (fs.existsSync(path.join(candidate, "renderer.js"))) return candidate;
+    } catch {}
+  }
+  return candidates[0];
+}
+
+function getModBuildInfo() {
+  const fallback = {
+    modVersion: "v5",
+    releaseTag: "v5-auto-updater",
+    repo: "Blin5423/Yandex-Music-Mod",
+    appVersion: electron.app.getVersion(),
+    builtAt: "2026-11-29T10:30:00.000Z",
+  };
+  try {
+    const infoPath = path.join(resolveModResourcesDir(), "mod-build-info.json");
+    if (fs.existsSync(infoPath)) {
+      const parsed = JSON.parse(fs.readFileSync(infoPath, "utf8"));
+      return { ...fallback, ...parsed };
+    }
+  } catch (error) {
+    console.warn("[ModUpdater] failed to read mod-build-info.json:", error);
+  }
+  return fallback;
+}
+
+function getPhysicalAsarSignature() {
+  try {
+    const asarFile = path.join(process.resourcesPath || "", "app.asar");
+    if (originalFs.existsSync(asarFile)) {
+      const stat = originalFs.statSync(asarFile);
+      return `${stat.size}:${Math.floor(stat.mtimeMs)}`;
+    }
+  } catch {}
+  return "dev";
+}
+
+function readModSettingsSafe() {
+  try {
+    return JSON.parse(fs.readFileSync(settingsFilePath, "utf8") || "{}");
+  } catch {
+    return {};
+  }
+}
+
+function writeModSettingsSafe(settings) {
+  try {
+    fs.writeFileSync(settingsFilePath, JSON.stringify(settings, null, 2));
+  } catch (error) {
+    console.error("[ModUpdater] failed to save settings:", error);
+  }
+}
+
+// Если перед перезапуском была тихо установлена новая сборка через 1-клик апдейтер,
+// привязываем её метаданные к текущей физической сигнатуре app.asar.
+(() => {
+  const settings = readModSettingsSafe();
+  if (settings["updater/pendingRelease"]) {
+    settings["updater/installedRelease"] = {
+      ...settings["updater/pendingRelease"],
+      asarSignature: getPhysicalAsarSignature(),
+      installedAt: Date.now(),
+    };
+    delete settings["updater/pendingRelease"];
+    writeModSettingsSafe(settings);
+  }
+})();
+
+function getActiveInstalledRelease() {
+  const settings = readModSettingsSafe();
+  const rec = settings["updater/installedRelease"];
+  if (!rec) return null;
+  if (rec.asarSignature && rec.asarSignature !== getPhysicalAsarSignature()) {
+    return null;
+  }
+  return rec;
+}
+
+function getCurrentVersionLabel() {
+  const buildInfo = getModBuildInfo();
+  const activeInstalled = getActiveInstalledRelease();
+  if (activeInstalled?.name || activeInstalled?.tag) {
+    return activeInstalled.name || activeInstalled.tag;
+  }
+  return buildInfo.modVersion || buildInfo.releaseTag;
+}
+
+function broadcastUpdateProgress(payload) {
+  electron.BrowserWindow.getAllWindows().forEach((win) => {
+    try {
+      if (!win.isDestroyed()) {
+        win.webContents.send("yandexMusicMod.updateProgress", payload);
+      }
+    } catch {}
+  });
+}
+
+electron.ipcMain.handle("yandexMusicMod.openExternalUrl", async (_ev, url) => {
+  if (typeof url === "string" && (url.startsWith("https://") || url.startsWith("http://"))) {
+    await electron.shell.openExternal(url);
+    return { ok: true };
+  }
+  return { ok: false };
+});
+
+electron.ipcMain.handle("yandexMusicMod.getModVersionInfo", async () => {
+  const buildInfo = getModBuildInfo();
+  return {
+    modVersion: getCurrentVersionLabel(),
+    releaseTag: buildInfo.releaseTag,
+    appVersion: buildInfo.appVersion || electron.app.getVersion(),
+    repo: buildInfo.repo,
+  };
+});
+
+electron.ipcMain.handle("yandexMusicMod.checkModUpdate", async () => {
+  const buildInfo = getModBuildInfo();
+  const currentVersion = getCurrentVersionLabel();
+  const apiUrl = `https://api.github.com/repos/${buildInfo.repo}/releases/latest`;
+
+  try {
+    const response = await axios.get(apiUrl, {
+      headers: {
+        Accept: "application/vnd.github+json",
+        "User-Agent": "YandexMusicMod-Desktop",
+      },
+      timeout: 15000,
+      validateStatus: () => true,
+    });
+
+    if (response.status === 404) {
+      return { ok: true, hasUpdate: false, currentVersion };
+    }
+    if (response.status !== 200 || !response.data) {
+      return {
+        ok: false,
+        hasUpdate: false,
+        currentVersion,
+        error: `Не удалось проверить обновления (HTTP ${response.status})`,
+      };
+    }
+
+    const release = response.data;
+    if (release.draft || release.prerelease) {
+      return { ok: true, hasUpdate: false, currentVersion };
+    }
+
+    const asset = Array.isArray(release.assets)
+      ? release.assets.find(
+          (item) =>
+            typeof item?.name === "string" &&
+            item.name.toLowerCase().endsWith(".exe") &&
+            !item.name.toLowerCase().includes("uninstaller") &&
+            item.browser_download_url,
+        )
+      : null;
+
+    if (!asset) {
+      return { ok: true, hasUpdate: false, currentVersion };
+    }
+
+    const releaseTag = String(release.tag_name || "").trim();
+    const activeInstalled = getActiveInstalledRelease();
+
+    let hasUpdate = true;
+
+    // 1. Точное совпадение тега со встроенной сборкой
+    if (releaseTag && (releaseTag === buildInfo.releaseTag || releaseTag === buildInfo.modVersion)) {
+      hasUpdate = false;
+    }
+
+    // 2. Этот конкретный релиз уже установлен через 1-клик обновление
+    if (
+      activeInstalled &&
+      (activeInstalled.releaseId === release.id ||
+        (asset.digest && activeInstalled.assetDigest && activeInstalled.assetDigest === asset.digest))
+    ) {
+      hasUpdate = false;
+    }
+
+    // 3. Защита от ложного срабатывания на старый релиз, если текущая сборка скомпилирована позже него
+    const releaseTimestamp = Date.parse(asset.updated_at || release.published_at || release.created_at || "");
+    const builtTimestamp = Date.parse(buildInfo.builtAt || "");
+    if (Number.isFinite(releaseTimestamp) && Number.isFinite(builtTimestamp) && releaseTimestamp <= builtTimestamp) {
+      hasUpdate = false;
+    }
+
+    return {
+      ok: true,
+      hasUpdate,
+      currentVersion,
+      release: {
+        id: release.id,
+        tag: releaseTag,
+        name: String(release.name || releaseTag || "Новое обновление").trim(),
+        body: String(release.body || "").trim(),
+        publishedAt: release.published_at || null,
+        htmlUrl: release.html_url || `https://github.com/${buildInfo.repo}/releases`,
+        assetName: asset.name,
+        assetSize: Number(asset.size || 0),
+        downloadUrl: asset.browser_download_url,
+        assetDigest: asset.digest || null,
+      },
+    };
+  } catch (error) {
+    console.warn("[ModUpdater] update check failed:", error);
+    return {
+      ok: false,
+      hasUpdate: false,
+      currentVersion,
+      error: "Не удалось подключиться к GitHub для проверки обновлений",
+    };
+  }
+});
+
+let isModUpdateRunning = false;
+
+electron.ipcMain.handle("yandexMusicMod.installModUpdate", async (_ev, releaseInfo) => {
+  if (isModUpdateRunning) {
+    return { ok: false, error: "Обновление уже скачивается" };
+  }
+  if (!releaseInfo?.downloadUrl) {
+    return { ok: false, error: "Ссылка на установщик обновления не найдена" };
+  }
+
+  isModUpdateRunning = true;
+  const tempUpdateDir = path.join(electron.app.getPath("temp"), "YandexMusicMod-Update");
+  const safeExeName = sanitize(releaseInfo.assetName || "YandexMusicMod-Setup.exe") || "YandexMusicMod-Setup.exe";
+  const tempSetupPath = path.join(tempUpdateDir, safeExeName);
+  const helperScriptPath = path.join(tempUpdateDir, "apply-update.ps1");
+
+  try {
+    fs.mkdirSync(tempUpdateDir, { recursive: true });
+    if (fs.existsSync(tempSetupPath)) {
+      try {
+        fs.unlinkSync(tempSetupPath);
+      } catch {}
+    }
+
+    broadcastUpdateProgress({
+      phase: "downloading",
+      percent: 0,
+      downloadedBytes: 0,
+      totalBytes: Number(releaseInfo.assetSize || 0),
+    });
+
+    const response = await axios({
+      method: "GET",
+      url: releaseInfo.downloadUrl,
+      responseType: "stream",
+      maxRedirects: 10,
+      timeout: 60000,
+      headers: {
+        "User-Agent": "YandexMusicMod-Desktop",
+      },
+    });
+
+    const totalBytes = Number(response.headers["content-length"] || releaseInfo.assetSize || 0);
+    let downloadedBytes = 0;
+    let lastEmitAt = 0;
+    const sha256 = nodeCrypto.createHash("sha256");
+
+    await new Promise((resolve, reject) => {
+      const fileStream = originalFs.createWriteStream(tempSetupPath);
+
+      response.data.on("data", (chunk) => {
+        downloadedBytes += chunk.length;
+        sha256.update(chunk);
+
+        const now = Date.now();
+        if (now - lastEmitAt >= 100 || (totalBytes > 0 && downloadedBytes >= totalBytes)) {
+          lastEmitAt = now;
+          const percent = totalBytes > 0 ? Math.min(99, Math.round((downloadedBytes / totalBytes) * 100)) : 50;
+          broadcastUpdateProgress({
+            phase: "downloading",
+            percent,
+            downloadedBytes,
+            totalBytes,
+          });
+        }
+      });
+
+      response.data.on("error", (err) => {
+        fileStream.destroy();
+        reject(err);
+      });
+
+      fileStream.on("error", (err) => {
+        reject(err);
+      });
+
+      fileStream.on("finish", () => {
+        resolve();
+      });
+
+      response.data.pipe(fileStream);
+    });
+
+    // Проверяем SHA-256 файла, если GitHub прислал digest ассета
+    if (typeof releaseInfo.assetDigest === "string" && releaseInfo.assetDigest.toLowerCase().startsWith("sha256:")) {
+      const actualDigest = `sha256:${sha256.digest("hex")}`.toLowerCase();
+      const expectedDigest = releaseInfo.assetDigest.toLowerCase();
+      if (actualDigest !== expectedDigest) {
+        try {
+          originalFs.unlinkSync(tempSetupPath);
+        } catch {}
+        isModUpdateRunning = false;
+        broadcastUpdateProgress({
+          phase: "error",
+          percent: 0,
+          error: "Скачанный файл повреждён (не совпала контрольная сумма). Попробуйте ещё раз.",
+        });
+        return { ok: false, error: "Контрольная сумма файла не совпала" };
+      }
+    }
+
+    broadcastUpdateProgress({
+      phase: "installing",
+      percent: 100,
+      downloadedBytes,
+      totalBytes: totalBytes || downloadedBytes,
+    });
+
+    // Сохраняем отметку об устанавливаемом релизе до закрытия приложения
+    const settings = readModSettingsSafe();
+    settings["updater/pendingRelease"] = {
+      releaseId: releaseInfo.id,
+      tag: releaseInfo.tag,
+      name: releaseInfo.name,
+      assetDigest: releaseInfo.assetDigest || null,
+    };
+    writeModSettingsSafe(settings);
+
+    // Чистый ASCII PowerShell-скрипт (пути передаются в Base64 UTF-8, чтобы кириллица в пути
+    // "Яндекс Музыка Mod.exe" и имени пользователя Windows никогда не искажалась кодировкой).
+    const psScript = [
+      "param(",
+      "  [int]$WaitPid = 0,",
+      "  [string]$SetupB64 = '',",
+      "  [string]$AppExeB64 = ''",
+      ")",
+      "$ErrorActionPreference = 'SilentlyContinue'",
+      "$setupPath = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($SetupB64))",
+      "$appExePath = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($AppExeB64))",
+      "if ($WaitPid -gt 0) {",
+      "  Wait-Process -Id $WaitPid -Timeout 10 -ErrorAction SilentlyContinue",
+      "}",
+      "Start-Sleep -Milliseconds 600",
+      "Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.ExecutablePath -eq $appExePath } | ForEach-Object {",
+      "  Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue",
+      "}",
+      "Start-Sleep -Milliseconds 500",
+      "if (Test-Path -LiteralPath $setupPath) {",
+      "  Start-Process -FilePath $setupPath -ArgumentList '/S' -Wait",
+      "}",
+      "Start-Sleep -Milliseconds 900",
+      "if (Test-Path -LiteralPath $appExePath) {",
+      "  Start-Process -FilePath $appExePath",
+      "}",
+      "Start-Sleep -Seconds 2",
+      "if (Test-Path -LiteralPath $setupPath) {",
+      "  Remove-Item -LiteralPath $setupPath -Force -ErrorAction SilentlyContinue",
+      "}",
+      "",
+    ].join("\r\n");
+
+    fs.writeFileSync(helperScriptPath, psScript, "ascii");
+
+    const setupB64 = Buffer.from(tempSetupPath, "utf8").toString("base64");
+    const appExeB64 = Buffer.from(process.execPath, "utf8").toString("base64");
+
+    const child = spawnChild(
+      "powershell.exe",
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-WindowStyle",
+        "Hidden",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        helperScriptPath,
+        "-WaitPid",
+        String(process.pid),
+        "-SetupB64",
+        setupB64,
+        "-AppExeB64",
+        appExeB64,
+      ],
+      {
+        detached: true,
+        stdio: "ignore",
+        windowsHide: true,
+      },
+    );
+    child.unref();
+
+    setTimeout(() => {
+      try {
+        const taskbarControls = global.__yandexMusicModTaskbarControls;
+        if (taskbarControls) taskbarControls.dispose();
+      } catch {}
+      electron.app.exit(0);
+    }, 450);
+
+    return { ok: true };
+  } catch (error) {
+    console.error("[ModUpdater] install failed:", error);
+    isModUpdateRunning = false;
+    const message = error?.message || "Не удалось скачать обновление";
+    broadcastUpdateProgress({
+      phase: "error",
+      percent: 0,
+      error: message,
+    });
+    return { ok: false, error: message };
+  }
+});
+
 // window API - открытие папки для загрузки треков
 electron.ipcMain.on("yandexMusicMod.openDownloadDirectory", (_ev) => {
   let saveFolder;

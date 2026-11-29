@@ -18,6 +18,17 @@ electron_1.contextBridge.exposeInMainWorld("yandexMusicMod", {
   getVibeWallpaperDataUrl: () => electron_1.ipcRenderer.invoke("yandexMusicMod.getVibeWallpaperDataUrl"),
   clearVibeWallpaper: () => electron_1.ipcRenderer.invoke("yandexMusicMod.clearVibeWallpaper"),
 
+  // --- Обновление мода в 1 клик через GitHub Releases ---
+  getModVersionInfo: () => electron_1.ipcRenderer.invoke("yandexMusicMod.getModVersionInfo"),
+  checkModUpdate: () => electron_1.ipcRenderer.invoke("yandexMusicMod.checkModUpdate"),
+  installModUpdate: (releaseInfo: any) => electron_1.ipcRenderer.invoke("yandexMusicMod.installModUpdate", releaseInfo),
+  openExternalUrl: (url: string) => electron_1.ipcRenderer.invoke("yandexMusicMod.openExternalUrl", url),
+  onUpdateProgress: (cb: Function) => {
+    const listener = (_e: unknown, payload: unknown) => cb(payload);
+    electron_1.ipcRenderer.on("yandexMusicMod.updateProgress", listener);
+    return () => electron_1.ipcRenderer.removeListener("yandexMusicMod.updateProgress", listener);
+  },
+
   // --- Мини-панель управления музыкой на панели задач Windows 11 ---
 
   // Отправляет в main-процесс актуальное состояние плеера (isPlaying / volume / muted / track).
