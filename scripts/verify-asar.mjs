@@ -17,6 +17,9 @@ const taskbarMain = read(list.find((file) => file.endsWith("taskbar-main.js")).r
 const panelHtml = read(list.find((file) => file.endsWith("panel.html")).replace(/^[\\/]+/, ""));
 const panelJs = read(list.find((file) => file.endsWith("panel.js")).replace(/^[\\/]+/, ""));
 const popupHtml = read(list.find((file) => file.endsWith("popup.html")).replace(/^[\\/]+/, ""));
+const pipMain = read(list.find((file) => file.endsWith("pip-main.js")).replace(/^[\\/]+/, ""));
+const pipHtml = read(list.find((file) => file.endsWith("pip.html")).replace(/^[\\/]+/, ""));
+const pipJs = read(list.find((file) => file.endsWith("pip.js")).replace(/^[\\/]+/, ""));
 const rendererJs = read(list.find((file) => file.endsWith("yandexMusicMod/renderer.js") || file.endsWith("yandexMusicMod\\renderer.js")).replace(/^[\\/]+/, ""));
 
 const checks = {
@@ -62,6 +65,16 @@ const checks = {
   "panel.js: команды панели и раскрытие":
     panelJs.includes("yandexMusicMod.taskbarCommand") && panelJs.includes("openApp") && panelJs.includes("expanded"),
   "popup.html: окно громкости": popupHtml.includes("volume-popup"),
+  "pip-main.js: 5 стилей мини-плеера (glass/poster/island/lyrics/glow)":
+    pipMain.includes("glass:") &&
+    pipMain.includes("poster:") &&
+    pipMain.includes("island:") &&
+    pipMain.includes("lyrics:") &&
+    pipMain.includes("glow:"),
+  "pip.html: без инъекции renderer.js": !pipHtml.includes("yandexMusicMod/renderer.js"),
+  "pip.js: отрисовка 5 стилей, перемотка и перетаскивание":
+    pipJs.includes("pipDragMove") && pipJs.includes("toggleLike") && pipJs.includes('"glow"'),
+  "preload.js: мост PiP мини-плеера": preload.includes("updatePipState") && preload.includes("onPipCommand"),
   "plus-unlocker отсутствует": !list.some((file) => file.includes("plus-unlocker")),
 };
 

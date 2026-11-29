@@ -507,6 +507,7 @@ export async function processBuild(build: AppBuild) {
   const modPreloadScript = path.join(modSorcesDir, "preload.ts");
   const modMainScript = path.join(modSorcesDir, "main.js");
   const modTaskbarRuntimeDir = path.join(modSorcesDir, "features", "taskbar-controls", "runtime");
+  const modPipRuntimeDir = path.join(modSorcesDir, "features", "pip-player", "runtime");
 
   console.log(`\n---- 🚧 Building renderer.js ----`);
 
@@ -555,6 +556,11 @@ export async function processBuild(build: AppBuild) {
 
   // Ресурсы мини-панели на панели задач: html/css/js + powershell-трекер.
   fs.cpSync(modTaskbarRuntimeDir, path.join(buildModdedDir, "app", "yandexMusicMod", "taskbar"), {
+    recursive: true,
+  });
+
+  // Ресурсы плавающего мини-плеера поверх всех окон (Picture-in-Picture): 5 стилей.
+  fs.cpSync(modPipRuntimeDir, path.join(buildModdedDir, "app", "yandexMusicMod", "pip"), {
     recursive: true,
   });
 

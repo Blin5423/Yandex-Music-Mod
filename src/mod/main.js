@@ -69,6 +69,10 @@ electron.ipcMain.on("yandexMusicMod.setStorageValue", (_ev, key, value) => {
   // Мини-панель на панели задач включается/выключается на лету
   const taskbarControls = global.__yandexMusicModTaskbarControls;
   if (taskbarControls) taskbarControls.onSettingsChanged(key, value);
+
+  // Плавающий мини-плеер (PiP) также реагирует на лету
+  const pipPlayer = global.__yandexMusicModPipPlayer;
+  if (pipPlayer) pipPlayer.onSettingsChanged(key, value);
 });
 
 // window API - выбор папки для загрузки треков
@@ -785,6 +789,8 @@ electron.ipcMain.handle("yandexMusicMod.installModUpdate", async (_ev, releaseIn
       try {
         const taskbarControls = global.__yandexMusicModTaskbarControls;
         if (taskbarControls) taskbarControls.dispose();
+        const pipPlayer = global.__yandexMusicModPipPlayer;
+        if (pipPlayer) pipPlayer.dispose();
       } catch {}
       electron.app.exit(0);
     }, 450);
@@ -928,12 +934,33 @@ electron.app.on("browser-window-created", (_event, createdWindow) => {
 
     global.__yandexMusicModTaskbarControls = taskbarControls;
 
+    // Инициализация плавающего мини-плеера поверх окон (Picture-in-Picture)
+    const pipRuntimeDir = path.join(modDir, "pip");
+    const pipModulePath = path.join(pipRuntimeDir, "pip-main.js");
+    let pipPlayer = null;
+    if (fs.existsSync(pipModulePath)) {
+      try {
+        const { createPipPlayer } = require(pipModulePath);
+        pipPlayer = createPipPlayer({
+          electron,
+          settingsFilePath,
+          assetsDir: pipRuntimeDir,
+        });
+        global.__yandexMusicModPipPlayer = pipPlayer;
+      } catch (pipErr) {
+        console.error("[PipPlayer] ошибка создания:", pipErr);
+      }
+    }
+
     electron.app.on("before-quit", () => {
       try {
         taskbarControls.dispose();
       } catch (e) {
         console.error("[TaskbarControls] dispose error", e);
       }
+      try {
+        if (pipPlayer) pipPlayer.dispose();
+      } catch {}
     });
 
     // Если главное окно закрыли (выход из приложения) — панель тоже убираем.
@@ -942,10 +969,14 @@ electron.app.on("browser-window-created", (_event, createdWindow) => {
         try {
           taskbarControls.dispose();
         } catch (e) {}
+        try {
+          if (pipPlayer) pipPlayer.dispose();
+        } catch {}
       });
     }
 
     taskbarControls.init();
+    if (pipPlayer) pipPlayer.init();
   } catch (error) {
     console.error("[TaskbarControls] ошибка инициализации", error);
   }

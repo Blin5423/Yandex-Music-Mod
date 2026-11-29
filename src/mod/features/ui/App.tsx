@@ -17,7 +17,9 @@ import { Settings } from "@ui/components/settings";
 import { AutoLiker } from "@ui/components/auto-liker";
 import { TaskbarControls } from "@ui/components/taskbar-controls";
 import { VibeWallpaper } from "@ui/components/vibe-wallpaper";
+import { PipPlayerSettings } from "@ui/components/pip-player";
 import { ModUpdateProvider, ModUpdaterCard, useModUpdater } from "@ui/components/mod-updater";
+import { PictureInPicture2 } from "lucide-react";
 
 import { Button } from "./components/ui/button";
 
@@ -29,16 +31,22 @@ function ModAppContent() {
   const [mountNode, setMountNode] = useState<HTMLDivElement | null>(null);
   const [isSheetOpen, setIsSheetOpen] = useState(IS_DEV);
   const [devtoolsEnabled, setDevtoolsEnabled] = useState(false);
+  const [pipActive, setPipActive] = useState(false);
   const { hasUpdate, currentVersion } = useModUpdater();
 
   useEffect(() => {
     (async () => {
       setDevtoolsEnabled((await window.yandexMusicMod.getStorageValue("devtools/enabled")) || false);
+      setPipActive((await window.yandexMusicMod.getStorageValue("pipPlayer/enabled")) === true);
     })();
 
-    window.yandexMusicMod.onStorageChanged((key: string, value: any) => {
+    const unsub = window.yandexMusicMod.onStorageChanged((key: string, value: any) => {
       if (key.includes("devtools/enabled")) setDevtoolsEnabled(value);
+      if (key === "pipPlayer/enabled") setPipActive(value === true);
     });
+    return () => {
+      if (typeof unsub === "function") unsub();
+    };
   }, []);
 
   useEffect(() => {
@@ -86,22 +94,40 @@ function ModAppContent() {
   }, []);
 
   const sheetTrigger = (
-    <SheetTrigger className="relative flex w-full items-center justify-center gap-2.5 rounded-full border-2 border-[var(--ym-outline-color-primary-disabled)] p-[5px] text-[var(--ym-controls-color-primary-text-enabled_variant)] transition-colors duration-100 ease-in-out hover:bg-[var(--ym-surface-color-primary-enabled-list)] px-6">
-      <div
-        className="h-[25px] w-[25px] bg-contain bg-no-repeat"
-        style={{
-          backgroundImage: `url(${logo})`,
+    <div className="flex w-full items-center gap-1.5">
+      <SheetTrigger className="relative flex flex-1 items-center justify-center gap-2.5 rounded-full border-2 border-[var(--ym-outline-color-primary-disabled)] p-[5px] text-[var(--ym-controls-color-primary-text-enabled_variant)] transition-colors duration-100 ease-in-out hover:bg-[var(--ym-surface-color-primary-enabled-list)] px-4">
+        <div
+          className="h-[25px] w-[25px] shrink-0 bg-contain bg-no-repeat"
+          style={{
+            backgroundImage: `url(${logo})`,
+          }}
+        ></div>
+        <span className="trigger-text hidden truncate lg:inline">Меню мода</span>
+        {hasUpdate && (
+          <span
+            className="h-2.5 w-2.5 shrink-0 rounded-full"
+            style={{ backgroundColor: "#fed42b", boxShadow: "0 0 8px #fed42b" }}
+            title="Доступно обновление мода"
+          />
+        )}
+      </SheetTrigger>
+      <button
+        type="button"
+        onClick={() => {
+          const next = !pipActive;
+          setPipActive(next);
+          window.yandexMusicMod.setStorageValue("pipPlayer/enabled", next);
         }}
-      ></div>
-      <span className="trigger-text hidden lg:inline">Меню мода</span>
-      {hasUpdate && (
-        <span
-          className="h-2.5 w-2.5 shrink-0 rounded-full"
-          style={{ backgroundColor: "#fed42b", boxShadow: "0 0 8px #fed42b" }}
-          title="Доступно обновление мода"
-        />
-      )}
-    </SheetTrigger>
+        title={pipActive ? "Скрыть мини-плеер поверх окон" : "Открыть мини-плеер поверх окон"}
+        className="flex h-[39px] w-[39px] shrink-0 items-center justify-center rounded-full border-2 border-[var(--ym-outline-color-primary-disabled)] transition-colors duration-100 ease-in-out hover:bg-[var(--ym-surface-color-primary-enabled-list)]"
+        style={{
+          color: pipActive ? "#fed42b" : "var(--ym-controls-color-primary-text-enabled_variant)",
+          borderColor: pipActive ? "rgba(254, 212, 43, 0.55)" : undefined,
+        }}
+      >
+        <PictureInPicture2 className="h-4 w-4" />
+      </button>
+    </div>
   );
 
   return (
@@ -138,6 +164,7 @@ function ModAppContent() {
           {devtoolsEnabled && <IPChecker />}
 
           <ModUpdaterCard />
+          <PipPlayerSettings />
           <Downloader />
           <VibeWallpaper />
           <TaskbarControls />

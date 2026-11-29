@@ -46,4 +46,13 @@ electron_1.contextBridge.exposeInMainWorld("yandexMusicMod", {
     electron_1.ipcRenderer.on("yandexMusicMod.taskbarCommand", listener);
     return () => electron_1.ipcRenderer.removeListener("yandexMusicMod.taskbarCommand", listener);
   },
+
+  // --- Плавающий мини-плеер поверх окон (Picture-in-Picture) ---
+  updatePipState: (state: any) => electron_1.ipcRenderer.send("yandexMusicMod.pipState", state),
+  resetPipPosition: () => electron_1.ipcRenderer.invoke("yandexMusicMod.pipResetPosition"),
+  onPipCommand: (cb: Function) => {
+    const listener = (_e: unknown, command: string, value: unknown) => cb(command, value);
+    electron_1.ipcRenderer.on("yandexMusicMod.pipCommand", listener);
+    return () => electron_1.ipcRenderer.removeListener("yandexMusicMod.pipCommand", listener);
+  },
 });

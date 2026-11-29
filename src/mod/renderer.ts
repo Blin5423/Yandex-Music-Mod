@@ -27,6 +27,9 @@ import "./features/taskbar-controls";
 // Инициализация кастомных обоев главного экрана «Моей волны»
 import "./features/vibe-wallpaper";
 
+// Инициализация плавающего мини-плеера поверх окон (Picture-in-Picture)
+import "./features/pip-player";
+
 // ВАЖНО: мод обхода подписки Яндекс Плюс (./features/plus-unlocker) намеренно
 // отключён. Он подменял hasPlus, перехватывал /get-file-info и /lyrics?,
 // перезапрашивал обложки и автокликал вход, из-за чего ломался официальный

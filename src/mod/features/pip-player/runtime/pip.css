@@ -1,0 +1,598 @@
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  font-family: "YS Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+  color: #f4f4f5;
+}
+
+#stage {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px;
+}
+
+#cardRoot {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Общие утилиты */
+.pip-card {
+  position: relative;
+  overflow: hidden;
+  cursor: grab;
+  transition: opacity 150ms ease;
+}
+
+.pip-card:active {
+  cursor: grabbing;
+}
+
+.icon-btn {
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.82);
+  border-radius: 999px;
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease, transform 100ms ease;
+  flex-shrink: 0;
+}
+
+.icon-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
+
+.icon-btn:active {
+  transform: scale(0.92);
+}
+
+.play-btn {
+  border: none;
+  border-radius: 999px;
+  background: #fed42b;
+  color: #141416;
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  box-shadow: 0 4px 12px rgba(254, 212, 43, 0.28);
+  transition: transform 100ms ease, filter 120ms ease;
+}
+
+.play-btn:hover {
+  filter: brightness(1.06);
+}
+
+.play-btn:active {
+  transform: scale(0.92);
+}
+
+/* Верхние мини-кнопки окна (открыть окно / закрыть PiP) */
+.win-tools {
+  position: absolute;
+  top: 7px;
+  right: 8px;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+
+.pip-card:hover .win-tools {
+  opacity: 1;
+}
+
+.win-tool-btn {
+  border: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.48);
+  color: rgba(255, 255, 255, 0.78);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.win-tool-btn:hover {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
+/* Обложка */
+.cover-box {
+  position: relative;
+  overflow: hidden;
+  flex-shrink: 0;
+  background: linear-gradient(135deg, #2b2244, #181822);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cover-box img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.cover-fallback {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(255, 255, 255, 0.45);
+}
+
+/* Интерактивная полоса перемотки */
+.seek-wrap {
+  width: 100%;
+  height: 12px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+
+.seek-track {
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  overflow: hidden;
+  transition: height 120ms ease;
+}
+
+.seek-wrap:hover .seek-track {
+  height: 6px;
+}
+
+.seek-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: #fed42b;
+  transition: width 180ms linear;
+}
+
+/* Эквалайзер */
+@keyframes eqBounce {
+  0%, 100% { transform: scaleY(0.3); }
+  50% { transform: scaleY(1); }
+}
+
+.eq-bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 13px;
+}
+
+.eq-bar {
+  width: 2.5px;
+  height: 100%;
+  border-radius: 999px;
+  background: #fed42b;
+  transform-origin: bottom;
+  animation: eqBounce 0.78s ease-in-out infinite;
+}
+
+.eq-bar:nth-child(2) { animation-delay: 0.18s; }
+.eq-bar:nth-child(3) { animation-delay: 0.34s; }
+
+.eq-paused .eq-bar {
+  animation-play-state: paused;
+  transform: scaleY(0.26);
+}
+
+/* Текст с обрезкой */
+.truncate {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ============================================================================
+   1. СТЕКЛЯННАЯ КАРТОЧКА (glass)
+   ============================================================================ */
+.style-glass {
+  width: 100%;
+  height: 100%;
+  border-radius: 18px;
+  padding: 12px 13px 9px 13px;
+  background: rgba(20, 20, 26, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.glass-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.glass-cover {
+  width: 56px;
+  height: 56px;
+  border-radius: 12px;
+}
+
+.glass-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.glass-header-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+  padding-right: 40px;
+}
+
+.glass-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #ffffff;
+  line-height: 1.25;
+}
+
+.glass-artist {
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.6);
+  margin-top: 2px;
+}
+
+.glass-controls-row {
+  margin-top: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.glass-btns {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.time-label {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+/* ============================================================================
+   2. ОБЛОЖКА-КВАДРАТ (poster)
+   ============================================================================ */
+.style-poster {
+  width: 100%;
+  height: 100%;
+  border-radius: 20px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: #14141a;
+}
+
+.poster-bg {
+  position: absolute;
+  inset: 0;
+}
+
+.poster-badge {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 10;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.52);
+  backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+}
+
+.poster-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  background: linear-gradient(to top, rgba(10, 10, 14, 0.94) 0%, rgba(10, 10, 14, 0.55) 52%, rgba(10, 10, 14, 0.35) 100%);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  opacity: 0;
+  transition: opacity 180ms ease;
+}
+
+.style-poster:hover .poster-overlay {
+  opacity: 1;
+}
+
+.poster-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.poster-controls {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.poster-play-btn {
+  width: 36px;
+  height: 36px;
+}
+
+.poster-bottom-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 25;
+  height: 4px;
+  background: rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+}
+
+.style-poster:hover .poster-bottom-bar {
+  height: 6px;
+}
+
+/* ============================================================================
+   3. ОСТРОВОК-КАПСУЛА (island)
+   ============================================================================ */
+.style-island {
+  width: 254px;
+  height: 50px;
+  border-radius: 999px;
+  background: rgba(16, 16, 22, 0.95);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  transition:
+    width 250ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 250ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-radius 250ms ease;
+}
+
+.style-island.expanded {
+  width: 354px;
+  height: 126px;
+  border-radius: 22px;
+}
+
+.island-compact {
+  position: absolute;
+  inset: 0;
+  padding: 0 11px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  opacity: 1;
+  transition: opacity 130ms ease;
+}
+
+.style-island.expanded .island-compact {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.island-compact-left {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  flex: 1;
+}
+
+.island-mini-cover {
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+}
+
+.island-mini-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #ffffff;
+}
+
+.island-compact-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.island-expanded {
+  position: absolute;
+  inset: 0;
+  padding: 12px 13px 9px 13px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 170ms ease 55ms;
+}
+
+.style-island.expanded .island-expanded {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.island-exp-top {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding-right: 38px;
+}
+
+.island-exp-cover {
+  width: 46px;
+  height: 46px;
+  border-radius: 11px;
+}
+
+.island-exp-bottom {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.island-exp-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+/* ============================================================================
+   4. С ТЕКСТОМ ПЕСНИ (lyrics) & 5. АДАПТИВНОЕ СВЕЧЕНИЕ БЕЗ ТЕКСТА (glow)
+   ============================================================================ */
+.style-glow-card {
+  width: 100%;
+  height: 100%;
+  border-radius: 20px;
+  padding: 12px 14px 9px 14px;
+  background: linear-gradient(135deg, rgba(24, 21, 34, 0.95) 0%, rgba(15, 15, 21, 0.96) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.glow-orb {
+  position: absolute;
+  top: -38px;
+  right: -30px;
+  width: 155px;
+  height: 155px;
+  border-radius: 999px;
+  filter: blur(42px);
+  opacity: 0.42;
+  pointer-events: none;
+  transition: background-color 400ms ease;
+}
+
+.glow-orb-left {
+  position: absolute;
+  bottom: -46px;
+  left: -28px;
+  width: 120px;
+  height: 120px;
+  border-radius: 999px;
+  filter: blur(40px);
+  opacity: 0.22;
+  pointer-events: none;
+  transition: background-color 400ms ease;
+}
+
+.glow-header {
+  position: relative;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.glow-track-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.glow-cover {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+}
+
+.glow-controls-right {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+/* В режиме glow/lyrics кнопки закрытия сдвигаем левее или делаем компактный бар сверху */
+.style-glow-card .win-tools {
+  top: 5px;
+  right: 6px;
+}
+
+.lyrics-box {
+  position: relative;
+  z-index: 10;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.32);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 7px 11px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 48px;
+}
+
+.lyric-prev {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.4);
+  line-height: 1.3;
+}
+
+.lyric-current {
+  font-size: 13px;
+  font-weight: 600;
+  color: #ffffff;
+  margin-top: 2px;
+  line-height: 1.35;
+}
+
+.glow-footer {
+  position: relative;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}

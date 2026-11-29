@@ -1,9 +1,9 @@
 declare global {
-  interface Window {
+    interface Window {
     yandexMusicMod: {
       getStorageValue: (key: string) => any;
       setStorageValue: (key: string, value: any) => void;
-      onStorageChanged: (cb: Function) => void;
+      onStorageChanged: (cb: Function) => (() => void) | void;
       downloadTrack: (downloadInfo: any, trackMeta: any, customDownloadPath?: string) => any;
       selectDownloadFolder: () => Promise<{ success: boolean; path: string | null }>;
       openFolder: (folderPath: string) => Promise<{ success: boolean; error?: string }>;
@@ -65,6 +65,9 @@ declare global {
         } | null;
       }) => void;
       onTaskbarCommand: (cb: (command: string, value?: any) => void) => () => void;
+      updatePipState: (state: any) => void;
+      resetPipPosition: () => Promise<{ ok: boolean }>;
+      onPipCommand: (cb: (command: string, value?: any) => void) => () => void;
     };
     VERSION: string;
     __getPlayerState: () => any;
