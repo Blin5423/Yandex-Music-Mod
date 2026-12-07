@@ -8,6 +8,8 @@ let blurPx = 0;
 let cachedDataUrl: string | null = null;
 let lastUpdatedAt: number | null = null;
 let observer: MutationObserver | null = null;
+let layoutCleanup: (() => void) | null = null;
+let activeBlock: Element | null = null;
 
 function buildCss(dim: number, blur: number): string {
   const dimAlpha = Math.min(0.85, Math.max(0, dim / 100)).toFixed(2);
@@ -32,6 +34,11 @@ ${VIBE_SELECTOR} [class*="VibeBlock_controls__"] {
   position: relative !important;
   z-index: 2 !important;
   text-shadow: 0 2px 14px rgba(0, 0, 0, 0.6);
+}
+
+[data-ymm-vibe-scroll] {
+  position: relative !important;
+  z-index: 1 !important;
 }
 
 [${LAYER_ATTR}="1"] {
@@ -65,8 +72,58 @@ ${VIBE_SELECTOR} [class*="VibeBlock_controls__"] {
 }
 
 function removeWallpaperDom(): void {
+  layoutCleanup?.();
+  layoutCleanup = null;
+  activeBlock = null;
   document.getElementById(STYLE_ID)?.remove();
   document.querySelectorAll(`[${LAYER_ATTR}="1"]`).forEach((el) => el.remove());
+}
+
+function attachWallpaperLayout(block: Element, layer: HTMLDivElement): void {
+  layoutCleanup?.();
+  activeBlock = block;
+  const host = block.closest('main');
+  let scroller: Element | null = block.parentElement;
+  while (scroller && scroller !== host && !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)) {
+    scroller = scroller.parentElement;
+  }
+  // Keep the original layout as a fallback on other official-client versions.
+  if (!host || !scroller || scroller === host) {
+    block.insertBefore(layer, block.firstChild);
+    layoutCleanup = () => layer.remove();
+    return;
+  }
+  const scrollContainer = scroller;
+  scrollContainer.setAttribute('data-ymm-vibe-scroll', '1');
+  host.insertBefore(layer, host.firstChild);
+  let frame = 0;
+  const update = () => {
+    frame = 0;
+    const rect = block.getBoundingClientRect();
+    const bounds = host.getBoundingClientRect();
+    const left = rect.left - bounds.left - host.clientLeft - 40;
+    layer.style.inset = 'auto';
+    layer.style.left = `${left}px`;
+    layer.style.top = `${rect.top - bounds.top - host.clientTop - 56}px`;
+    // Include the scrollbar gutter: children of the scroller are clipped before it.
+    layer.style.width = `${Math.max(rect.width + 80, host.clientWidth - left)}px`;
+    layer.style.height = `${rect.height + 104}px`;
+  };
+  const schedule = () => { if (!frame) frame = requestAnimationFrame(update); };
+  const resize = new ResizeObserver(schedule);
+  resize.observe(block);
+  resize.observe(host);
+  scrollContainer.addEventListener('scroll', schedule, { passive: true });
+  window.addEventListener('resize', schedule);
+  update();
+  layoutCleanup = () => {
+    if (frame) cancelAnimationFrame(frame);
+    resize.disconnect();
+    scrollContainer.removeEventListener('scroll', schedule);
+    window.removeEventListener('resize', schedule);
+    scrollContainer.removeAttribute('data-ymm-vibe-scroll');
+    layer.remove();
+  };
 }
 
 function syncVibeBlockLayer(): void {
@@ -87,32 +144,31 @@ function syncVibeBlockLayer(): void {
     styleEl.textContent = cssText;
   }
 
-  const vibeBlocks = document.querySelectorAll(VIBE_SELECTOR);
-  vibeBlocks.forEach((block) => {
-    let layer = block.querySelector(`[${LAYER_ATTR}="1"]`) as HTMLDivElement | null;
-    if (!layer) {
-      layer = document.createElement("div");
-      layer.setAttribute(LAYER_ATTR, "1");
-
-      const imgDiv = document.createElement("div");
-      imgDiv.className = "ymm-vibe-wp-img";
-
-      const dimDiv = document.createElement("div");
-      dimDiv.className = "ymm-vibe-wp-dim";
-
-      layer.appendChild(imgDiv);
-      layer.appendChild(dimDiv);
-      block.insertBefore(layer, block.firstChild);
-    }
-
-    const imgDiv = layer.querySelector(".ymm-vibe-wp-img") as HTMLDivElement | null;
-    if (imgDiv && cachedDataUrl) {
-      const nextBg = `url("${cachedDataUrl}")`;
-      if (imgDiv.style.backgroundImage !== nextBg) {
-        imgDiv.style.backgroundImage = nextBg;
-      }
-    }
-  });
+  const block = document.querySelector(VIBE_SELECTOR);
+  if (!block) {
+    layoutCleanup?.();
+    layoutCleanup = null;
+    activeBlock = null;
+    return;
+  }
+  let layer = document.querySelector(`[${LAYER_ATTR}="1"]`) as HTMLDivElement | null;
+  if (!layer || activeBlock !== block) {
+    layoutCleanup?.();
+    layer?.remove();
+    layer = document.createElement('div');
+    layer.setAttribute(LAYER_ATTR, '1');
+    const imgDiv = document.createElement('div');
+    imgDiv.className = 'ymm-vibe-wp-img';
+    const dimDiv = document.createElement('div');
+    dimDiv.className = 'ymm-vibe-wp-dim';
+    layer.append(imgDiv, dimDiv);
+    attachWallpaperLayout(block, layer);
+  }
+  const imgDiv = layer.querySelector('.ymm-vibe-wp-img') as HTMLDivElement | null;
+  if (imgDiv && cachedDataUrl) {
+    const nextBg = `url("${cachedDataUrl}")`;
+    if (imgDiv.style.backgroundImage !== nextBg) imgDiv.style.backgroundImage = nextBg;
+  }
 }
 
 async function reloadSettingsAndApply(forceReloadImage = false): Promise<void> {
@@ -143,7 +199,7 @@ function startObserver(): void {
   observer = new MutationObserver(() => {
     if (!enabled || !cachedDataUrl) return;
     const block = document.querySelector(VIBE_SELECTOR);
-    if (block && !block.querySelector(`[${LAYER_ATTR}="1"]`)) {
+    if (block !== activeBlock || (block && !document.querySelector(`[${LAYER_ATTR}="1"]`))) {
       syncVibeBlockLayer();
     }
   });

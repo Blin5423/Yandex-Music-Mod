@@ -27,6 +27,9 @@ body {
 }
 
 .panel {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
   display: inline-flex;
   align-items: center;
   box-sizing: border-box;
@@ -108,6 +111,62 @@ body {
   height: 15px;
   color: #cfcfcf;
   pointer-events: none;
+}
+
+/* Декоративный фоновый эквалайзер по всей ширине мини-панели. */
+.panel > .track-trigger,
+.panel > .divider,
+.panel > .controls {
+  position: relative;
+  z-index: 1;
+}
+
+.equalizer {
+  position: absolute;
+  z-index: 0;
+  inset: 2px 3px;
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  box-sizing: border-box;
+  opacity: 0;
+  transition: opacity 180ms ease;
+  pointer-events: none;
+}
+
+.equalizer span {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+  border-radius: 2px 2px 0 0;
+  background: linear-gradient(to top, #ffcb42, #ffe79a);
+  transform: scaleY(0.2);
+  transform-origin: center bottom;
+  animation: equalizer-bounce 830ms ease-in-out infinite alternate;
+  animation-play-state: paused;
+}
+
+.equalizer span:nth-child(5n+2) { animation-duration: 610ms; animation-delay: -270ms; }
+.equalizer span:nth-child(5n+3) { animation-duration: 970ms; animation-delay: -580ms; }
+.equalizer span:nth-child(5n+4) { animation-duration: 730ms; animation-delay: -410ms; }
+.equalizer span:nth-child(5n+5) { animation-duration: 530ms; animation-delay: -190ms; }
+.equalizer span:nth-child(3n) { height: 78%; }
+.equalizer span:nth-child(4n) { height: 90%; animation-direction: alternate-reverse; }
+
+.panel[data-audible="true"] .equalizer { opacity: 0.22; }
+.panel[data-audible="true"] .equalizer span { animation-play-state: running; }
+
+@keyframes equalizer-bounce {
+  0% { transform: scaleY(0.2); }
+  35% { transform: scaleY(0.8); }
+  65% { transform: scaleY(0.4); }
+  100% { transform: scaleY(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .equalizer span { animation: none; transform: scaleY(0.35); }
+  .equalizer span:nth-child(even) { transform: scaleY(0.65); }
+  .equalizer span:nth-child(3n) { transform: scaleY(0.9); }
 }
 
 .track-text {

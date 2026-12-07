@@ -1004,6 +1004,15 @@ electron.app.on("browser-window-created", (_event, createdWindow) => {
   const taskbarRuntimeDir = path.join(modDir, "taskbar");
   const taskbarModulePath = path.join(taskbarRuntimeDir, "taskbar-main.js");
 
+  // Temporary local diagnostics, off by default; never changes playback behavior.
+  if (process.env.YMM_TASKBAR_DIAGNOSTICS === "1") {
+    try {
+      require(path.join(taskbarRuntimeDir, "diagnostics.cjs")).install({ electron });
+    } catch {
+      console.warn("[TaskbarDiagnostics] Could not start local diagnostics");
+    }
+  }
+
   try {
     if (!fs.existsSync(taskbarModulePath)) {
       console.error("[TaskbarControls] не найден модуль панели:", taskbarModulePath);

@@ -40,6 +40,11 @@ const NATIVE_ACTIONS = {
   next: "MOVE_FORWARD",
 };
 
+// Если родной канал плеера молчит дольше этого времени, DOM-опрос renderer-а
+// начинает перебивать lastState.isPlaying — самовосстановление после
+// пропущенного родного события или действия, которое оказалось no-op.
+const NATIVE_QUIET_MS = 1500;
+
 const IPC = {
   stateFromRenderer: "yandexMusicMod.taskbarState",
   commandFromPanel: "yandexMusicMod.taskbarCommand",
@@ -62,6 +67,7 @@ function createTaskbarControls(options) {
   const log = (...args) => console.log("[TaskbarControls]", ...args);
 
   let enabled = true;
+  let equalizerEnabled = readSettings()["taskbarControls/equalizerEnabled"] !== false;
   let started = false;
 
   let panelWindow = null;
@@ -84,6 +90,9 @@ function createTaskbarControls(options) {
 
   // true, как только приложение само прислало состояние плеера по родному каналу
   let nativePlayerStateSeen = false;
+  // Метка времени последнего события родного канала с булевым isPlaying
+  // (включая «unchanged»-события): окно молчания для DOM-сверки.
+  let lastNativeStateAt = 0;
   // true, если renderer сообщил, что window.musicDesktop.player доступен
   let rendererHasNativePlayerBridge = false;
 
@@ -219,7 +228,7 @@ function createTaskbarControls(options) {
   function sendStateToPanel() {
     if (!panelWindow || panelWindow.isDestroyed()) return;
     try {
-      panelWindow.webContents.send(IPC.stateToPanel, lastState);
+      panelWindow.webContents.send(IPC.stateToPanel, { ...lastState, equalizerEnabled });
     } catch {
       // окно могло быть уничтожено между проверкой и отправкой
     }
@@ -733,14 +742,23 @@ function createTaskbarControls(options) {
     // Пред/пауза/след — через родной IPC-канал Яндекс Музыки: он работает даже
     // когда окно свёрнуто, узкое (<768px) или открыт VIBE_PLAYERBAR.
     if (type === "prev" || type === "next" || type === "togglePlay") {
+      const wasPlaying = lastState.isPlaying;
       const action =
         type === "togglePlay"
-          ? lastState.isPlaying
+          ? wasPlaying
             ? "PAUSE"
             : "PLAY"
           : NATIVE_ACTIONS[type];
 
       if (useNativePlayerBridge() && sendNativePlayerAction(action)) {
+        // Мгновенная обратная связь: иконка переключается сразу, не дожидаясь
+        // эха. Быстрые последовательные клики при этом чередуют действия верно.
+        // Если эхо не придёт (действие оказалось no-op) или противоречит клику,
+        // состояние исправит родное событие либо DOM-сверка в stateFromRenderer.
+        if (type === "togglePlay") {
+          lastState = { ...lastState, isPlaying: !wasPlaying };
+          sendStateToPanel();
+        }
         // Родной канал сам пришлёт обновлённое состояние (desktop:player:state),
         // поэтому DOM-клик НЕ дублируем — иначе действие сработало бы дважды.
         return;
@@ -773,10 +791,15 @@ function createTaskbarControls(options) {
       const musicWindow = getMusicWindow();
       if (!musicWindow || event.sender !== musicWindow.webContents) return;
       if (!payload || typeof payload !== "object") return;
+      // Частичные обновления содержат только возможности плеера. Они не означают
+      // паузу и не должны менять состояние кнопки Play/Pause.
+      if (typeof payload.isPlaying !== "boolean") return;
 
       nativePlayerStateSeen = true;
-
-      const isPlaying = payload.isPlaying === true;
+      // Даже «unchanged»-событие подтверждает, что родной канал жив, —
+      // сбрасываем окно молчания для DOM-сверки.
+      lastNativeStateAt = Date.now();
+      const isPlaying = payload.isPlaying;
       if (lastState.isPlaying === isPlaying) return;
 
       lastState = { ...lastState, isPlaying };
@@ -804,10 +827,16 @@ function createTaskbarControls(options) {
             }
           : null;
 
+      // Родной канал — быстрый источник isPlaying, но событие может быть
+      // пропущено (перезагрузка окна, разрыв подписки), а действие панели —
+      // не изменить состояние (no-op: эха не будет). Если родной канал молчит
+      // дольше NATIVE_QUIET_MS, доверяем текущему DOM-состоянию renderer-а:
+      // панель самовосстанавливается без вмешательства пользователя.
+      const nativeQuiet = !nativePlayerStateSeen || Date.now() - lastNativeStateAt >= NATIVE_QUIET_MS;
+      const domIsPlaying = typeof payload.isPlaying === "boolean" ? payload.isPlaying : null;
+
       lastState = {
-        // Если приложение уже присылало состояние по родному каналу, доверяем ему,
-        // иначе используем значение из DOM-опроса нашего renderer-а.
-        isPlaying: nativePlayerStateSeen ? lastState.isPlaying : payload.isPlaying === true,
+        isPlaying: domIsPlaying !== null && nativeQuiet ? domIsPlaying : lastState.isPlaying,
         volume,
         muted: volume === 0 || payload.muted === true,
         track,
@@ -891,6 +920,11 @@ function createTaskbarControls(options) {
   }
 
   function onSettingsChanged(key, value) {
+    if (key === "taskbarControls/equalizerEnabled") {
+      equalizerEnabled = value !== false;
+      sendStateToPanel();
+      return;
+    }
     if (key !== "taskbarControls/enabled") return;
     const nextEnabled = value !== false;
     if (nextEnabled === enabled) return;

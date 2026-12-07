@@ -27,6 +27,7 @@ const volumeButton = document.getElementById("btn-volume");
 const VOLUME_CLASSES = ["vol-mute", "vol-1", "vol-2", "vol-3"];
 
 const state = {
+  equalizerEnabled: true,
   isPlaying: false,
   volume: 100,
   muted: false,
@@ -49,6 +50,7 @@ function normalizeState(payload) {
   const volume = Math.min(100, Math.max(0, Math.round(Number(payload.volume))));
   if (!Number.isFinite(volume)) return null;
   return {
+    equalizerEnabled: payload.equalizerEnabled !== false,
     isPlaying: payload.isPlaying === true,
     volume,
     muted: volume === 0 || payload.muted === true,
@@ -88,6 +90,7 @@ coverImg.addEventListener("error", () => {
 });
 
 function render() {
+  panelEl.dataset.audible = state.equalizerEnabled && state.isPlaying && !state.muted && state.volume > 0 ? "true" : "false";
   playButton.dataset.playing = state.isPlaying ? "true" : "false";
   playButton.setAttribute("aria-label", state.isPlaying ? "Пауза" : "Воспроизведение");
 
@@ -134,6 +137,7 @@ function bindPress(element, handler) {
 ipcRenderer.on(IPC.stateToPanel, (_event, payload) => {
   const next = normalizeState(payload);
   if (!next) return;
+  state.equalizerEnabled = next.equalizerEnabled;
   state.isPlaying = next.isPlaying;
   state.volume = next.volume;
   state.muted = next.muted;

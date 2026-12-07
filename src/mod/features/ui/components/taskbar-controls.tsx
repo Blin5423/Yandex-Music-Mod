@@ -6,9 +6,13 @@ import { Switch } from "@ui/components/ui/switch";
 
 export function TaskbarControls() {
   const [taskbarControlsEnabled, setTaskbarControlsEnabled] = useState(true);
+  const [equalizerEnabled, setEqualizerEnabled] = useState(true);
 
   useEffect(() => {
     (async () => {
+      setEqualizerEnabled(
+        (await window.yandexMusicMod.getStorageValue("taskbarControls/equalizerEnabled")) !== false,
+      );
       setTaskbarControlsEnabled(
         (await window.yandexMusicMod.getStorageValue("taskbarControls/enabled")) === false ? false : true,
       );
@@ -31,6 +35,23 @@ export function TaskbarControls() {
             Мини-панель управления музыкой на панели задач
           </Label>
         </div>
+
+        <div className="flex items-center gap-3">
+          <Switch
+            id="taskbar-equalizer-toggle"
+            checked={equalizerEnabled}
+            onCheckedChange={(enabled) => {
+              setEqualizerEnabled(enabled);
+              window.yandexMusicMod.setStorageValue("taskbarControls/equalizerEnabled", enabled);
+            }}
+          />
+          <Label htmlFor="taskbar-equalizer-toggle" className="cursor-pointer">
+            Полупрозрачный эквалайзер на фоне панели
+          </Label>
+        </div>
+        <p className="text-muted-foreground text-sm">
+          Анимированные полоски по всей ширине панели во время воспроизведения. Изменение применяется сразу.
+        </p>
 
         <p className="text-muted-foreground text-sm">
           Компактная панель с обложкой трека и кнопками управления появляется на панели задач Windows 11 слева от
