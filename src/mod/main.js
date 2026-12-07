@@ -1107,3 +1107,90 @@ electron.app.on("browser-window-created", (_event, createdWindow) => {
     console.error("[TaskbarControls] ошибка инициализации", error);
   }
 })();
+
+// ─────────────────────────────────────────────────────────────────────────
+// Лёгкая проверка новой версии ОФИЦИАЛЬНОГО клиента (только уведомление).
+//
+// Официальный автоапдейтер отключён якорями A01–A03: он тихо качал обновление
+// и при депрекации версии мог принудительно переустановить клиент, затёрев мод.
+// Здесь — безопасная альтернатива: ОДИН раз за запуск читаем stable/latest.yml,
+// сравниваем версию с установленной и, если вышла новая, показываем нативное
+// уведомление. НИЧЕГО не скачиваем и не устанавливаем — мод остаётся нетронутым.
+// ─────────────────────────────────────────────────────────────────────────
+(() => {
+  const CLIENT_UPDATE_NOTICE_FILE = path.join(appFolder, "mod_client_update_notice.json");
+  const CLIENT_LATEST_YML_URL = "https://music-desktop-application.s3.yandex.net/stable/latest.yml";
+
+  const parseManifestVersion = (text) => {
+    const match = String(text).match(/^version:\s*"?([0-9]+(?:\.[0-9]+)*)"?/m);
+    return match ? match[1] : null;
+  };
+
+  const compareVersions = (a, b) => {
+    const pa = String(a).split(".").map(Number);
+    const pb = String(b).split(".").map(Number);
+    for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+      const diff = (pa[i] || 0) - (pb[i] || 0);
+      if (diff) return diff;
+    }
+    return 0;
+  };
+
+  const readNotifiedVersion = () => {
+    try {
+      return JSON.parse(fs.readFileSync(CLIENT_UPDATE_NOTICE_FILE, "utf8")).notifiedVersion || null;
+    } catch {
+      return null;
+    }
+  };
+
+  const writeNotifiedVersion = (version) => {
+    try {
+      fs.writeFileSync(
+        CLIENT_UPDATE_NOTICE_FILE,
+        JSON.stringify({ notifiedVersion: version, checkedAt: new Date().toISOString() }, null, 2),
+      );
+    } catch (error) {
+      console.error("[ClientUpdateCheck] не удалось сохранить отметку уведомления:", error);
+    }
+  };
+
+  (async () => {
+    try {
+      await electron.app.whenReady();
+
+      const currentVersion = electron.app.getVersion(); // напр. "5.130.1"
+      const response = await axios.get(CLIENT_LATEST_YML_URL, { timeout: 15000 });
+      const latestVersion = parseManifestVersion(response.data);
+
+      if (!latestVersion) {
+        console.warn("[ClientUpdateCheck] не удалось прочитать версию из latest.yml");
+        return;
+      }
+
+      if (compareVersions(latestVersion, currentVersion) <= 0) {
+        console.log(`[ClientUpdateCheck] клиент актуален (${currentVersion})`);
+        return;
+      }
+
+      // Не спамим: одно уведомление на каждую новую версию.
+      if (readNotifiedVersion() === latestVersion) return;
+
+      const notification = new electron.Notification({
+        title: "Яндекс Музыка Mod — вышло обновление клиента",
+        body:
+          `Доступна версия ${latestVersion} (у вас ${currentVersion}). ` +
+          `Автоустановка отключена, поэтому обновитесь вручную по чек-листу миграции.`,
+      });
+      notification.show();
+
+      writeNotifiedVersion(latestVersion);
+      console.log(
+        `[ClientUpdateCheck] показано уведомление о версии ${latestVersion} (текущая ${currentVersion})`,
+      );
+    } catch (error) {
+      // Сеть / парсинг / показ уведомления не должны влиять на работу клиента.
+      console.error("[ClientUpdateCheck] ошибка проверки (игнорируется):", error && error.message);
+    }
+  })();
+})();
