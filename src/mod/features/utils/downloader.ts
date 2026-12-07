@@ -75,8 +75,41 @@ function resolveOAuthHeader(): string | undefined {
   return undefined;
 }
 
-function buildDynamicHeaders(skipAuth = false): Record<string, string> {
-  const version = (typeof window !== "undefined" && window.VERSION) ? window.VERSION : "5.129.0";
+/**
+ * Версия клиента по умолчанию — используется ТОЛЬКО если версию установленного
+ * приложения получить не удалось (например, недоступен IPC мода). Поддерживается
+ * в актуальном состоянии при миграциях на новые версии клиента.
+ */
+const FALLBACK_CLIENT_VERSION = "5.130.1";
+
+let cachedClientVersion: string | null = null;
+
+/**
+ * Определяет версию работающего клиента для заголовка X-Yandex-Music-Client.
+ * Официальный бандл НЕ определяет window.VERSION (проверено по бандлам 5.129.x и 5.130.x),
+ * поэтому версия берётся из установленного приложения через IPC мода:
+ * getModVersionInfo → appVersion (mod-build-info.json, записывается патчером при сборке,
+ * либо electron.app.getVersion()). Это держит заголовок согласованным с фактической
+ * версией клиента после миграций без правок кода. Успешный результат кэшируется,
+ * чтобы не дёргать IPC на каждый запрос.
+ */
+async function resolveClientVersion(): Promise<string> {
+  if (cachedClientVersion) return cachedClientVersion;
+  if (typeof window !== "undefined" && window.VERSION) return window.VERSION;
+  try {
+    const info = await window.yandexMusicMod?.getModVersionInfo?.();
+    if (info?.appVersion) {
+      cachedClientVersion = info.appVersion;
+      return info.appVersion;
+    }
+  } catch {
+    // IPC недоступен — используем резервный литерал
+  }
+  return FALLBACK_CLIENT_VERSION;
+}
+
+async function buildDynamicHeaders(skipAuth = false): Promise<Record<string, string>> {
+  const version = await resolveClientVersion();
   const headers: Record<string, string> = {
     "X-Yandex-Music-Client": `YandexMusicDesktopAppWindows/${version}`,
     "X-Yandex-Music-Frontend": "new",
@@ -99,7 +132,8 @@ function buildDynamicHeaders(skipAuth = false): Record<string, string> {
 }
 
 /**
- * Универсальный запрос к API Яндекс Музыки для версии 5.129.0+:
+ * Универсальный запрос к API Яндекс Музыки (версия клиента определяется динамически,
+ * см. resolveClientVersion):
  * - Если есть OAuth-токен — идёт на api.music.yandex.net (и при ошибке пробует api.music.yandex.ru с куками).
  * - Если вход выполнен через сессионные куки Паспорта (Session_id без localStorage.oauth) —
  *   идёт с credentials: "include" на api.music.yandex.ru, куда браузер автоматически прикрепляет куки .yandex.ru.
@@ -109,7 +143,7 @@ async function yandexApiRequest(
   endpointPath: string,
   options: { skipAuth?: boolean; body?: any } = {},
 ): Promise<{ status: number; statusText: string; data: any }> {
-  const headers = buildDynamicHeaders(options.skipAuth === true);
+  const headers = await buildDynamicHeaders(options.skipAuth === true);
   const hasOAuth = Boolean(headers["Authorization"]);
 
   if (options.body !== undefined) {
