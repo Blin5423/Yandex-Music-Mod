@@ -8,6 +8,7 @@
     "moduleDetection": "force",
     "jsx": "react-jsx",
     "allowJs": true,
+    "resolveJsonModule": true,
 
     // Bundler mode
     "moduleResolution": "bundler",
@@ -34,5 +35,5 @@
     }
   },
   "include": ["./**/*"],
-  "exclude": ["node_modules", ".versions", "src/mod/dist"]
+  "exclude": ["node_modules", ".versions", "src/mod/dist", "migration-*"]
 }

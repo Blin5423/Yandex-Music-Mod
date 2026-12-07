@@ -68,6 +68,41 @@ export async function getStableBuild(): Promise<Result<AppBuild[], Error>> {
   }
 }
 
+export type ResolvedBuild = {
+  build: AppBuild;
+  /** "manifest" — версия найдена в stable/latest.yml; "direct" — собрана прямая ссылка. */
+  source: "manifest" | "direct";
+};
+
+/**
+ * Resolves a specific client version from the update host.
+ *
+ * latest.yml содержит только текущую стабильную версию, поэтому если запрошенная
+ * версия в манифесте не найдена, формируется прямая запись на тот же update-хост
+ * (stable/Yandex_Music_x64_<версия>.exe). Для прямой записи hash/size неизвестны —
+ * downloadBuild() их и так не проверяет (известное ограничение, см. КОНТЕКСТ ПРОЕКТА).
+ */
+export async function resolveBuild(version: string): Promise<Result<ResolvedBuild, Error>> {
+  const stable = await getStableBuild();
+  if (stable.isErr()) return err(stable.error);
+
+  const found = stable.value.find((b) => b.version === version);
+  if (found) return ok({ build: found, source: "manifest" });
+
+  return ok({
+    build: {
+      path: `Yandex_Music_x64_${version}.exe`,
+      hash: "",
+      size: 0,
+      version,
+      releaseDate: "",
+      updateProbability: 0,
+      deprecatedVersions: "",
+    },
+    source: "direct",
+  });
+}
+
 /**
  * Downloads a build from the update server.
  *

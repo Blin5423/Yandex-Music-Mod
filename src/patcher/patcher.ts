@@ -7,6 +7,7 @@ const _7z = require("7zip-min");
 import { $ } from "bun";
 
 import { downloadBuild } from "./api";
+import anchorsRegistry from "./anchors.json";
 import type { AppBuild } from "~/types/AppBuild";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -78,6 +79,45 @@ function buildSettingsPreludeSource(): string {
 function replaceOnce(source: string, search: string, replacement: string): { result: string; replaced: boolean } {
   if (!source.includes(search)) return { result: source, replaced: false };
   return { result: source.split(search).join(replacement), replaced: true };
+}
+
+/**
+ * Именованный реестр якорей бандла (id → назначение → строка поиска → строка замены).
+ * Единый источник данных: патчер ниже, аудит scripts/audit-anchors.mjs и подсказки
+ * scripts/diff-bundle.mjs читают тот же src/patcher/anchors.json.
+ */
+type BundleAnchor = {
+  id: string;
+  purpose: string;
+  search: string;
+  replacement: string;
+  /** null — применяется всегда; иначе — только при выполнении условия. */
+  conditional: string | null;
+  /** Короткое имя для логов; null — использовать search. */
+  label: string | null;
+};
+
+const allBundleAnchors: BundleAnchor[] = anchorsRegistry.anchors;
+/** Якоря, применяемые всегда (условный A07 обрабатывается отдельно по id). */
+const unconditionalAnchors: BundleAnchor[] = allBundleAnchors.filter((anchor) => anchor.conditional === null);
+const anchorsById = new Map<string, BundleAnchor>(allBundleAnchors.map((anchor) => [anchor.id, anchor]));
+
+/**
+ * Строгий аудит якорей по бандлу до применения патчей: у каждого якоря должно быть
+ * ровно одно вхождение. «Anchor not found» на новой версии клиента означает, что
+ * якорь нужно перепривязать в src/patcher/anchors.json (подсказки: scripts/diff-bundle.mjs),
+ * поэтому по умолчанию проверка роняет сборку, а не остаётся предупреждением.
+ * Аварийный режим (старое поведение — только предупреждение): YMM_ANCHOR_STRICT=false.
+ */
+function auditBundleAnchors(source: string): { id: string; name: string; count: number }[] {
+  const problems: { id: string; name: string; count: number }[] = [];
+  for (const anchor of allBundleAnchors) {
+    // Условный якорь проверяется только тогда, когда он действительно будет применён.
+    if (anchor.conditional !== null && process.env.AUTO_OPEN_DEVTOOLS?.toLowerCase() !== "true") continue;
+    const count = source.split(anchor.search).length - 1;
+    if (count !== 1) problems.push({ id: anchor.id, name: anchor.label ?? anchor.search, count });
+  }
+  return problems;
 }
 
 /**
@@ -368,6 +408,27 @@ export async function processBuild(build: AppBuild) {
   let mainJsContents = fs.readFileSync(mainJsPath, "utf8");
 
   if (isBundleLayout) {
+    // Строгий аудит якорей ДО применения патчей: при любом mismatch/ambiguous сборка
+    // падает здесь, а не продолжает работу с предупреждением «Anchor not found».
+    // На новой версии клиента якоря перепривязываются в src/patcher/anchors.json
+    // (аудит: node scripts/audit-anchors.mjs <бандл|версия> --strict;
+    // подсказки эквивалентов: node scripts/diff-bundle.mjs <старый> <новый>).
+    // Аварийный режим со старым поведением (только предупреждение): YMM_ANCHOR_STRICT=false.
+    const anchorProblems = auditBundleAnchors(mainJsContents);
+    if (anchorProblems.length > 0) {
+      const details = anchorProblems.map((problem) => `${problem.id} («${problem.name}»): ${problem.count} вхожд. вместо 1`).join("; ");
+      if (process.env.YMM_ANCHOR_STRICT?.toLowerCase() === "false") {
+        logProgress(`⚠️   Аудит якорей провален (строгий режим отключён): ${details}`);
+      } else {
+        logProgress(`❌ Аудит якорей провален: ${details}`);
+        throw new Error(
+          `Аудит якорей бандла провален: ${details}. ` +
+            `Перепривяжите якоря в src/patcher/anchors.json. ` +
+            `Аварийный обход (только предупреждение): YMM_ANCHOR_STRICT=false.`,
+        );
+      }
+    }
+
     // Настройки мода читаются до создания окна. Вставляем прелюдию сразу после
     // директивы "use strict", чтобы не сломать strict-режим всего бандла.
     const strictDirective = "'use strict';";
@@ -378,27 +439,20 @@ export async function processBuild(build: AppBuild) {
     }
 
     // Отключаем автообновление и фоновые опросы обновлений.
-    for (const [search, replacement] of [
-      ["updater.start();", "/* yandexMusicMod: автообновление отключено */;"],
-      ["UPDATE_POLL_INTERVAL_MS:1800000", "UPDATE_POLL_INTERVAL_MS:999999999"],
-      ["REFRESH_EVENT_TRIGGER_TIME_MS:600000", "REFRESH_EVENT_TRIGGER_TIME_MS:999999999"],
-      ['titleBarStyle: "hidden"', 'titleBarStyle: !globalThis.__yandexMusicModSystemToolbar && "hidden"'],
-      ["minWidth: 768", "minWidth: 360"],
-      ["minHeight: 650", "minHeight: 550"],
-    ] as Array<[string, string]>) {
-      const { result, replaced } = replaceOnce(mainJsContents, search, replacement);
+    // Строки поиска/замены — в именованном реестре src/patcher/anchors.json (A01–A06);
+    // его же читают scripts/audit-anchors.mjs и scripts/diff-bundle.mjs.
+    for (const anchor of unconditionalAnchors) {
+      const { result, replaced } = replaceOnce(mainJsContents, anchor.search, anchor.replacement);
       mainJsContents = result;
-      if (!replaced) logProgress(`⚠️   Anchor not found: ${search}`);
+      if (!replaced) logProgress(`⚠️   Anchor not found: ${anchor.label ?? anchor.search}`);
     }
 
-    if (process.env.AUTO_OPEN_DEVTOOLS?.toLowerCase() === "true") {
-      const { result, replaced } = replaceOnce(
-        mainJsContents,
-        'window.once("ready-to-show", () => {',
-        'if (process.env.AUTO_OPEN_DEVTOOLS?.toLowerCase() === "true") window.webContents.openDevTools();\n  window.once("ready-to-show", () => {',
-      );
+    // Условный якорь A07: openDevTools только при AUTO_OPEN_DEVTOOLS=true.
+    const devtoolsAnchor = anchorsById.get("A07");
+    if (devtoolsAnchor && process.env.AUTO_OPEN_DEVTOOLS?.toLowerCase() === "true") {
+      const { result, replaced } = replaceOnce(mainJsContents, devtoolsAnchor.search, devtoolsAnchor.replacement);
       mainJsContents = result;
-      if (!replaced) logProgress(`⚠️   Anchor not found: ready-to-show`);
+      if (!replaced) logProgress(`⚠️   Anchor not found: ${devtoolsAnchor.label ?? devtoolsAnchor.search}`);
     }
   } else {
     logProgress(`🛠️  Legacy layout: patching config/updater/window/menu scripts`);

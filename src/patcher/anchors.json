@@ -1,0 +1,71 @@
+{
+  "description": "Именованный реестр replaceOnce-якорей патчера (ветка единого бандла index.js, клиенты 5.129.0+). Единый источник данных для src/patcher/patcher.ts и локальных средств scripts/audit-anchors.mjs / scripts/diff-bundle.mjs. При сломе якоря на новой версии клиента перепривязка делается здесь (подсказки даёт scripts/diff-bundle.mjs).",
+  "version": 1,
+  "updatedAt": "2026-12-07",
+  "fields": {
+    "id": "стабильный идентификатор якоря; не переиспользовать id для других якорей",
+    "purpose": "назначение патча человеческим языком",
+    "search": "точная строка поиска в бандле index.js (семантика replaceOnce: заменяются ВСЕ вхождения)",
+    "replacement": "строка замены",
+    "conditional": "null — применяется всегда; иначе — только при выполнении условия (сейчас единственное условие: AUTO_OPEN_DEVTOOLS=true для A07)",
+    "label": "короткое имя для логов/сообщений об ошибке; null — использовать search"
+  },
+  "anchors": [
+    {
+      "id": "A01",
+      "purpose": "Отключение запуска автообновления (updater.start) в main-процессе",
+      "search": "updater.start();",
+      "replacement": "/* yandexMusicMod: автообновление отключено */;",
+      "conditional": null,
+      "label": null
+    },
+    {
+      "id": "A02",
+      "purpose": "Отключение фонового опроса обновлений (интервал 30 мин → 999999999)",
+      "search": "UPDATE_POLL_INTERVAL_MS:1800000",
+      "replacement": "UPDATE_POLL_INTERVAL_MS:999999999",
+      "conditional": null,
+      "label": null
+    },
+    {
+      "id": "A03",
+      "purpose": "Отключение периодического триггера событий (10 мин → 999999999)",
+      "search": "REFRESH_EVENT_TRIGGER_TIME_MS:600000",
+      "replacement": "REFRESH_EVENT_TRIGGER_TIME_MS:999999999",
+      "conditional": null,
+      "label": null
+    },
+    {
+      "id": "A04",
+      "purpose": "Условный скрытый titleBar (зависит от настройки devtools/systemToolbar)",
+      "search": "titleBarStyle: \"hidden\"",
+      "replacement": "titleBarStyle: !globalThis.__yandexMusicModSystemToolbar && \"hidden\"",
+      "conditional": null,
+      "label": null
+    },
+    {
+      "id": "A05",
+      "purpose": "Минимальная ширина окна 768 → 360",
+      "search": "minWidth: 768",
+      "replacement": "minWidth: 360",
+      "conditional": null,
+      "label": null
+    },
+    {
+      "id": "A06",
+      "purpose": "Минимальная высота окна 650 → 550",
+      "search": "minHeight: 650",
+      "replacement": "minHeight: 550",
+      "conditional": null,
+      "label": null
+    },
+    {
+      "id": "A07",
+      "purpose": "Вставка openDevTools перед ready-to-show (только при AUTO_OPEN_DEVTOOLS=true)",
+      "search": "window.once(\"ready-to-show\", () => {",
+      "replacement": "if (process.env.AUTO_OPEN_DEVTOOLS?.toLowerCase() === \"true\") window.webContents.openDevTools();\n  window.once(\"ready-to-show\", () => {",
+      "conditional": "AUTO_OPEN_DEVTOOLS=true",
+      "label": "ready-to-show"
+    }
+  ]
+}
