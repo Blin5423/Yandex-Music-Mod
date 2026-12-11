@@ -14,6 +14,11 @@ const appFolder = electron.app.getPath("userData");
 const settingsFilePath = path.join(appFolder, "mod_settings.json");
 const defaultDownloadPath = path.join(appFolder, "Downloads");
 
+// JSON-настройки могут прийти с BOM (например, после правки внешним редактором
+// или PowerShell 5.1). JSON.parse его не переваривает, и раньше это приводило
+// к пересозданию файла и потере пользовательских настроек.
+const parseSettingsText = (text) => JSON.parse(String(text || "{}").replace(/^\uFEFF/, ""));
+
 // Создание папки для хранения настроек пользователя
 fs.mkdir(appFolder, { recursive: true }, (err) => {
   if (err) return console.error(err);
@@ -34,7 +39,7 @@ if (!fs.existsSync(settingsFilePath)) {
   fs.writeFileSync(settingsFilePath, JSON.stringify(initialSettings, null, 2));
 } else {
   try {
-    const settings = JSON.parse(fs.readFileSync(settingsFilePath, "utf8"));
+    const settings = parseSettingsText(fs.readFileSync(settingsFilePath, "utf8"));
     // Set default download path if not already set
     if (!settings.downloadFolderPath) {
       settings.downloadFolderPath = defaultDownloadPath;
@@ -51,14 +56,13 @@ if (!fs.existsSync(settingsFilePath)) {
 
 // window API - запрос настроек пользователя
 electron.ipcMain.handle("yandexMusicMod.getStorageValue", (_ev, key) => {
-  const settings = fs.readFileSync(settingsFilePath, "utf8") || "{}";
-  const parsed = JSON.parse(settings);
+  const parsed = parseSettingsText(fs.readFileSync(settingsFilePath, "utf8"));
   return parsed[key] !== undefined ? parsed[key] : null;
 });
 
 // window API - установка настроек пользователя
 electron.ipcMain.on("yandexMusicMod.setStorageValue", (_ev, key, value) => {
-  const settings = JSON.parse(fs.readFileSync(settingsFilePath, "utf8"));
+  const settings = parseSettingsText(fs.readFileSync(settingsFilePath, "utf8"));
   settings[key] = value;
   fs.writeFileSync(settingsFilePath, JSON.stringify(settings, null, 2));
 
@@ -116,7 +120,7 @@ electron.ipcMain.handle(
       saveFolder = customDownloadPath;
     } else {
       try {
-        const settings = JSON.parse(fs.readFileSync(settingsFilePath, "utf8"));
+        const settings = parseSettingsText(fs.readFileSync(settingsFilePath, "utf8"));
         saveFolder = settings.downloadFolderPath || process.env.USERPROFILE + "\\YandexMod Download";
       } catch (e) {
         saveFolder = process.env.USERPROFILE + "\\YandexMod Download";
@@ -298,7 +302,7 @@ electron.ipcMain.handle("yandexMusicMod.selectVibeWallpaper", async () => {
 
     fs.copyFileSync(sourcePath, targetPath);
 
-    const settings = JSON.parse(fs.readFileSync(settingsFilePath, "utf8") || "{}");
+    const settings = parseSettingsText(fs.readFileSync(settingsFilePath, "utf8"));
     settings["vibeWallpaper/fileName"] = path.basename(sourcePath);
     settings["vibeWallpaper/storedFile"] = targetFileName;
     settings["vibeWallpaper/enabled"] = true;
@@ -323,7 +327,7 @@ electron.ipcMain.handle("yandexMusicMod.selectVibeWallpaper", async () => {
 
 electron.ipcMain.handle("yandexMusicMod.getVibeWallpaperDataUrl", async () => {
   try {
-    const settings = JSON.parse(fs.readFileSync(settingsFilePath, "utf8") || "{}");
+    const settings = parseSettingsText(fs.readFileSync(settingsFilePath, "utf8"));
     const storedFile = settings["vibeWallpaper/storedFile"];
     if (!storedFile) return null;
 
@@ -351,7 +355,7 @@ electron.ipcMain.handle("yandexMusicMod.clearVibeWallpaper", async () => {
       }
     }
 
-    const settings = JSON.parse(fs.readFileSync(settingsFilePath, "utf8") || "{}");
+    const settings = parseSettingsText(fs.readFileSync(settingsFilePath, "utf8"));
     delete settings["vibeWallpaper/fileName"];
     delete settings["vibeWallpaper/storedFile"];
     settings["vibeWallpaper/updatedAt"] = Date.now();
@@ -427,7 +431,7 @@ function getPhysicalAsarSignature() {
 
 function readModSettingsSafe() {
   try {
-    return JSON.parse(fs.readFileSync(settingsFilePath, "utf8") || "{}");
+    return parseSettingsText(fs.readFileSync(settingsFilePath, "utf8"));
   } catch {
     return {};
   }
@@ -441,19 +445,65 @@ function writeModSettingsSafe(settings) {
   }
 }
 
-// Если перед перезапуском была тихо установлена новая сборка через 1-клик апдейтер,
-// привязываем её метаданные к текущей физической сигнатуре app.asar.
+// Результат тихой установки проверяем по факту, а не по факту запуска установщика.
+// pendingRelease пишется ДО запуска setup; при следующем старте сверяем сигнатуру
+// app.asar (размер+время) и версию приложения с ожидаемыми. Если архив не заменился —
+// установка не удалась: не выдаём её за успех, снимаем пометку и уведомляем, чтобы
+// апдейтер снова предлагал обновление (раньше неудачная установка «залипала» навсегда).
 (() => {
   const settings = readModSettingsSafe();
-  if (settings["updater/pendingRelease"]) {
+  const pending = settings["updater/pendingRelease"];
+  if (!pending) return;
+  delete settings["updater/pendingRelease"];
+
+  const signatureBefore = typeof pending.asarSignatureBefore === "string" ? pending.asarSignatureBefore : null;
+  const signatureAfter = getPhysicalAsarSignature();
+  const expectedVersion = typeof pending.expectedAppVersion === "string" ? pending.expectedAppVersion.trim() : "";
+  const currentVersion = electron.app.getVersion();
+  const changed = signatureBefore ? signatureAfter !== signatureBefore : true;
+  const versionOk = expectedVersion ? currentVersion === expectedVersion : changed;
+  const success = changed && versionOk;
+
+  if (success) {
     settings["updater/installedRelease"] = {
-      ...settings["updater/pendingRelease"],
-      asarSignature: getPhysicalAsarSignature(),
+      releaseId: pending.releaseId,
+      tag: pending.tag,
+      name: pending.name,
+      assetDigest: pending.assetDigest || null,
+      asarSignature: signatureAfter,
       installedAt: Date.now(),
     };
-    delete settings["updater/pendingRelease"];
-    writeModSettingsSafe(settings);
+    delete settings["updater/lastInstallError"];
+  } else {
+    // Если раньше тот же релиз уже был ошибочно записан как установленный — убираем
+    // эту запись, иначе checkModUpdate мог бы снова решить, что обновление не нужно.
+    const previousInstalled = settings["updater/installedRelease"];
+    if (
+      previousInstalled &&
+      ((pending.releaseId && previousInstalled.releaseId === pending.releaseId) ||
+        (pending.tag && previousInstalled.tag === pending.tag))
+    ) {
+      delete settings["updater/installedRelease"];
+    }
+    settings["updater/lastInstallError"] = {
+      releaseId: pending.releaseId || null,
+      tag: pending.tag || null,
+      at: Date.now(),
+      expectedVersion: expectedVersion || null,
+      currentVersion,
+      reason: !changed ? "app.asar не изменился после тихой установки" : `версия осталась ${currentVersion}`,
+    };
+    try {
+      if (electron.Notification.isSupported()) {
+        new electron.Notification({
+          title: "Яндекс Музыка Mod — обновление не установлено",
+          body: `Тихая установка ${pending.tag || "новой версии"} не завершилась. Откройте меню мода → «Обновление» и обновитесь вручную.`,
+        }).show();
+      }
+    } catch {}
+    console.warn("[ModUpdater] тихая установка не подтвердилась:", settings["updater/lastInstallError"].reason);
   }
+  writeModSettingsSafe(settings);
 })();
 
 function getActiveInstalledRelease() {
@@ -692,6 +742,17 @@ electron.ipcMain.handle("yandexMusicMod.checkModUpdate", async () => {
       hasUpdate = false;
     }
 
+    // 4. Если предыдущая тихая установка этого релиза не подтвердилась — предлагаем
+    // обновление снова, даже если раньше оно ошибочно считалось установленным.
+    const lastInstallError = readModSettingsSafe()["updater/lastInstallError"];
+    if (
+      lastInstallError &&
+      ((lastInstallError.releaseId && lastInstallError.releaseId === release.id) ||
+        (lastInstallError.tag && lastInstallError.tag === releaseTag))
+    ) {
+      hasUpdate = true;
+    }
+
     return {
       ok: true,
       hasUpdate,
@@ -828,13 +889,21 @@ electron.ipcMain.handle("yandexMusicMod.installModUpdate", async (_ev, releaseIn
       totalBytes: totalBytes || downloadedBytes,
     });
 
-    // Сохраняем отметку об устанавливаемом релизе до закрытия приложения
+    // Сохраняем отметку об устанавливаемом релизе до закрытия приложения.
+    // asarSignatureBefore и expectedAppVersion нужны, чтобы при следующем старте
+    // отличить реальную установку от неудачной тихой (см. проверку pendingRelease).
+    const expectedAppVersion = (() => {
+      const match = /(\d+\.\d+\.\d+)/.exec(String(releaseInfo.assetName || ""));
+      return match ? match[1] : "";
+    })();
     const settings = readModSettingsSafe();
     settings["updater/pendingRelease"] = {
       releaseId: releaseInfo.id,
       tag: releaseInfo.tag,
       name: releaseInfo.name,
       assetDigest: releaseInfo.assetDigest || null,
+      asarSignatureBefore: getPhysicalAsarSignature(),
+      expectedAppVersion,
     };
     writeModSettingsSafe(settings);
 
@@ -849,25 +918,44 @@ electron.ipcMain.handle("yandexMusicMod.installModUpdate", async (_ev, releaseIn
       "$ErrorActionPreference = 'SilentlyContinue'",
       "$setupPath = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($SetupB64))",
       "$appExePath = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($AppExeB64))",
-      "if ($WaitPid -gt 0) {",
-      "  Wait-Process -Id $WaitPid -Timeout 10 -ErrorAction SilentlyContinue",
-      "}",
+      "$appDir = Split-Path -Parent $appExePath",
+      "$asarPath = Join-Path $appDir 'resources\\app.asar'",
+      "$resultPath = Join-Path $env:TEMP 'YandexMusicMod-Update\\install-result.txt'",
+      "$ok = $false",
+      "$reason = 'unknown'",
+      "if ($WaitPid -gt 0) { Wait-Process -Id $WaitPid -Timeout 15 -ErrorAction SilentlyContinue }",
       "Start-Sleep -Milliseconds 600",
-      "Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.ExecutablePath -eq $appExePath } | ForEach-Object {",
-      "  Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue",
+      "for ($i = 0; $i -lt 40; $i++) {",
+      "  $running = @(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.ExecutablePath -eq $appExePath })",
+      "  if ($running.Count -eq 0) { break }",
+      "  $running | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }",
+      "  Start-Sleep -Milliseconds 500",
       "}",
       "Start-Sleep -Milliseconds 500",
+      "$beforeLen = 0; $beforeTime = 0",
+      "try { $item = Get-Item -LiteralPath $asarPath; $beforeLen = $item.Length; $beforeTime = $item.LastWriteTimeUtc.Ticks } catch { $reason = 'asar-not-found' }",
       "if (Test-Path -LiteralPath $setupPath) {",
-      "  Start-Process -FilePath $setupPath -ArgumentList '/S' -Wait",
+      "  try {",
+      "    $proc = Start-Process -FilePath $setupPath -ArgumentList '/S' -PassThru",
+      "    if ($proc) { $null = $proc.WaitForExit(180000) }",
+      "  } catch { $reason = 'setup-start-failed' }",
+      "} else { $reason = 'setup-missing' }",
+      "for ($i = 0; $i -lt 120; $i++) {",
+      "  Start-Sleep -Milliseconds 1000",
+      "  try {",
+      "    $item = Get-Item -LiteralPath $asarPath",
+      "    if ($item.Length -ne $beforeLen -or $item.LastWriteTimeUtc.Ticks -ne $beforeTime) { $ok = $true; break }",
+      "  } catch {}",
       "}",
-      "Start-Sleep -Milliseconds 900",
-      "if (Test-Path -LiteralPath $appExePath) {",
-      "  Start-Process -FilePath $appExePath",
-      "}",
+      "if ($ok) { $reason = 'ok' } elseif ($reason -eq 'unknown') { $reason = 'asar-unchanged' }",
+      "try {",
+      "  $dir = Split-Path -Parent $resultPath",
+      "  if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }",
+      "  Set-Content -LiteralPath $resultPath -Value ('{0} {1}' -f $reason, (Get-Date).ToString('o')) -Encoding ASCII",
+      "} catch {}",
+      "if (Test-Path -LiteralPath $appExePath) { Start-Process -FilePath $appExePath -WorkingDirectory $appDir }",
       "Start-Sleep -Seconds 2",
-      "if (Test-Path -LiteralPath $setupPath) {",
-      "  Remove-Item -LiteralPath $setupPath -Force -ErrorAction SilentlyContinue",
-      "}",
+      "if (Test-Path -LiteralPath $setupPath) { Remove-Item -LiteralPath $setupPath -Force -ErrorAction SilentlyContinue }",
       "",
     ].join("\r\n");
 
@@ -930,7 +1018,7 @@ electron.ipcMain.handle("yandexMusicMod.installModUpdate", async (_ev, releaseIn
 electron.ipcMain.on("yandexMusicMod.openDownloadDirectory", (_ev) => {
   let saveFolder;
   try {
-    const settings = JSON.parse(fs.readFileSync(settingsFilePath, "utf8"));
+    const settings = parseSettingsText(fs.readFileSync(settingsFilePath, "utf8"));
     saveFolder = settings.downloadFolderPath || process.env.USERPROFILE + "\\YandexMod Download";
   } catch (e) {
     saveFolder = process.env.USERPROFILE + "\\YandexMod Download";
@@ -967,7 +1055,7 @@ electron.app.on("browser-window-created", (_event, createdWindow) => {
 
     let devtoolsEnabled = true;
     try {
-      const settings = JSON.parse(fs.readFileSync(settingsFilePath, "utf8"));
+      const settings = parseSettingsText(fs.readFileSync(settingsFilePath, "utf8"));
       devtoolsEnabled = settings["devtools/enabled"] !== false;
     } catch (e) {}
     if (!devtoolsEnabled) return;
