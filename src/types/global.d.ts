@@ -62,6 +62,7 @@ declare global {
           title: string;
           artist: string;
           coverUrl: string | null;
+          accentColor?: string | null;
         } | null;
       }) => void;
       onTaskbarCommand: (cb: (command: string, value?: any) => void) => () => void;
@@ -82,7 +83,7 @@ declare global {
         isPlaying: boolean;
         volume: number;
         muted: boolean;
-        track?: { title: string; artist: string; coverUrl: string | null } | null;
+        track?: { title: string; artist: string; coverUrl: string | null; accentColor?: string | null } | null;
       };
     };
   }

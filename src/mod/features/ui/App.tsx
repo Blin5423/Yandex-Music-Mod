@@ -17,6 +17,7 @@ import { Settings } from "@ui/components/settings";
 import { AutoLiker } from "@ui/components/auto-liker";
 import { TaskbarControls } from "@ui/components/taskbar-controls";
 import { VibeWallpaper } from "@ui/components/vibe-wallpaper";
+import { BackgroundPatterns } from "@ui/components/background-patterns";
 import { PipPlayerSettings } from "@ui/components/pip-player";
 import { ModUpdateProvider, ModUpdaterCard, useModUpdater } from "@ui/components/mod-updater";
 import { PictureInPicture2 } from "lucide-react";
@@ -194,6 +195,7 @@ function ModAppContent() {
           <ModUpdaterCard />
           <PipPlayerSettings />
           <Downloader />
+          <BackgroundPatterns />
           <VibeWallpaper />
           <TaskbarControls />
           <DiscordRPC />

@@ -37,7 +37,7 @@ electron_1.contextBridge.exposeInMainWorld("yandexMusicMod", {
     volume: number;
     muted: boolean;
     hasNativePlayerBridge?: boolean;
-    track?: { title: string; artist: string; coverUrl: string | null } | null;
+    track?: { title: string; artist: string; coverUrl: string | null; accentColor?: string | null } | null;
   }) => electron_1.ipcRenderer.send("yandexMusicMod.taskbarState", state),
 
   // Подписка на команды с мини-панели (prev / togglePlay / next / setVolume / toggleMute / requestState).

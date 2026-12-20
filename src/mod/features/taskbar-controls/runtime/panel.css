@@ -114,6 +114,18 @@ body {
 }
 
 /* Декоративный фоновый эквалайзер по всей ширине мини-панели. */
+@property --eq-bar-bottom {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: #ffcb42;
+}
+
+@property --eq-bar-top {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: #ffe79a;
+}
+
 .panel > .track-trigger,
 .panel > .divider,
 .panel > .controls {
@@ -139,11 +151,14 @@ body {
   min-width: 0;
   height: 100%;
   border-radius: 2px 2px 0 0;
-  background: linear-gradient(to top, #ffcb42, #ffe79a);
+  background: linear-gradient(to top, var(--eq-bar-bottom, #ffcb42), var(--eq-bar-top, #ffe79a));
   transform: scaleY(0.2);
   transform-origin: center bottom;
   animation: equalizer-bounce 830ms ease-in-out infinite alternate;
   animation-play-state: paused;
+  transition:
+    --eq-bar-bottom 420ms ease,
+    --eq-bar-top 420ms ease;
 }
 
 .equalizer span:nth-child(5n+2) { animation-duration: 610ms; animation-delay: -270ms; }
@@ -164,7 +179,7 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .equalizer span { animation: none; transform: scaleY(0.35); }
+  .equalizer span { animation: none; transition: none; transform: scaleY(0.35); }
   .equalizer span:nth-child(even) { transform: scaleY(0.65); }
   .equalizer span:nth-child(3n) { transform: scaleY(0.9); }
 }

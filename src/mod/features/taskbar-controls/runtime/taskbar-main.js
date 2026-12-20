@@ -824,6 +824,7 @@ function createTaskbarControls(options) {
               title: payload.track.title,
               artist: typeof payload.track.artist === "string" ? payload.track.artist : "",
               coverUrl: typeof payload.track.coverUrl === "string" ? payload.track.coverUrl : null,
+              accentColor: typeof payload.track.accentColor === "string" ? payload.track.accentColor : null,
             }
           : null;
 

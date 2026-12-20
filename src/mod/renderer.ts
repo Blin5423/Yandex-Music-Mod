@@ -27,6 +27,9 @@ import "./features/taskbar-controls";
 // Инициализация кастомных обоев главного экрана «Моей волны»
 import "./features/vibe-wallpaper";
 
+// Инициализация готических фоновых узоров всего окна с регулировкой прозрачности
+import "./features/background-patterns";
+
 // Инициализация плавающего мини-плеера поверх окон (Picture-in-Picture)
 import "./features/pip-player";
 

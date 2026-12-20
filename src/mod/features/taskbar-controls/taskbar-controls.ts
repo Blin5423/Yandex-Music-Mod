@@ -40,6 +40,7 @@ export type TaskbarTrackInfo = {
   title: string;
   artist: string;
   coverUrl: string | null;
+  accentColor: string | null;
 };
 
 export type TaskbarPlayerState = {
@@ -366,7 +367,14 @@ function extractTrackInfoFromMeta(meta: any): TaskbarTrackInfo | null {
     normalizeCoverUri(meta.albums?.[0]?.coverUri) ??
     null;
 
-  return { title, artist, coverUrl };
+  const rawAccent =
+    (typeof meta.averageColor === "string" && meta.averageColor.trim()) ||
+    (typeof meta.albums?.[0]?.averageColor === "string" && meta.albums[0].averageColor.trim()) ||
+    (typeof meta.derivedColors?.average === "string" && meta.derivedColors.average.trim()) ||
+    (typeof meta.derivedColors?.average?.color === "string" && meta.derivedColors.average.color.trim()) ||
+    null;
+
+  return { title, artist, coverUrl, accentColor: rawAccent };
 }
 
 function readTrackInfo(): TaskbarTrackInfo | null {
@@ -406,6 +414,7 @@ function readTrackInfo(): TaskbarTrackInfo | null {
         title: msMeta.title.trim(),
         artist: typeof msMeta.artist === "string" ? msMeta.artist.trim() : "",
         coverUrl: normalizeCoverUri(artwork),
+        accentColor: null,
       };
     }
   } catch {
